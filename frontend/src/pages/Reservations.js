@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
+import { fetchAllPages } from '../lib/fetchAllPages';
 import { useAuth } from '../contexts/AuthContext';
 import DashboardLayout from '../components/DashboardLayout';
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card';
@@ -67,8 +68,7 @@ const Reservations = () => {
 
   const fetchAvailableAssets = async () => {
     try {
-      const res = await axios.get(`${API}/assets`, { params: { status: 'available' } });
-      setAssets(res.data);
+      setAssets(await fetchAllPages(axios, `${API}/assets`, { status: 'available' }));
     } catch (error) {
       toast.error('Failed to load available assets');
     }

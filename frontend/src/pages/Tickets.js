@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import axios from 'axios';
+import { fetchAllPages } from '../lib/fetchAllPages';
 import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import DashboardLayout from '../components/DashboardLayout';
@@ -78,9 +79,9 @@ const Tickets = () => {
 
   const fetchTickets = async () => {
     try {
-      const ticketsRes = await axios.get(`${API}/tickets`);
-      setAllTickets(ticketsRes.data);
-      setTickets(ticketsRes.data);
+      const ticketList = await fetchAllPages(axios, `${API}/tickets`);
+      setAllTickets(ticketList);
+      setTickets(ticketList);
     } catch (error) {
       console.error('Failed to fetch tickets', error);
       toast.error('Failed to load tickets');

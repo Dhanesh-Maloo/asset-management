@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
+import { fetchAllPages } from '../lib/fetchAllPages';
 import { useAuth } from '../contexts/AuthContext';
 import DashboardLayout from '../components/DashboardLayout';
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card';
@@ -46,12 +47,12 @@ const Orders = () => {
 
   const fetchData = async () => {
     try {
-      const [ordersRes, productsRes] = await Promise.all([
-        axios.get(`${API}/orders`),
+      const [allOrders, productsRes] = await Promise.all([
+        fetchAllPages(axios, `${API}/orders`),
         axios.get(`${API}/products`)
       ]);
       
-      setOrders(ordersRes.data);
+      setOrders(allOrders);
       
       const productsMap = {};
       productsRes.data.forEach(p => productsMap[p.id] = p);

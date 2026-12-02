@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
 import { cachedGet } from '../lib/cache';
+import { fetchAllPages } from '../lib/fetchAllPages';
 import { useAuth } from '../contexts/AuthContext';
 import { useNavigate } from 'react-router-dom';
 import DashboardLayout from '../components/DashboardLayout';
@@ -98,12 +99,12 @@ const Assets = () => {
       if (demoFilter === 'regular') params.is_demo = false;
       if (departmentFilter) params.department_id = departmentFilter;
       if (categoryFilter) params.category = categoryFilter;
-      const [assetsRes, productsRes] = await Promise.all([
-        axios.get(`${API}/assets`, { params }),
+      const [allAssets, productsRes] = await Promise.all([
+        fetchAllPages(axios, `${API}/assets`, params),
         cachedGet(axios, `${API}/products`, PRODUCTS_PARAMS, 60000)
       ]);
 
-      setAssets(assetsRes.data);
+      setAssets(allAssets);
 
       const productsMap = {};
       productsRes.data.forEach(p => productsMap[p.id] = p);
