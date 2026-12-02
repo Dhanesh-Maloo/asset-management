@@ -6038,7 +6038,11 @@ async def bulk_update_assets(body: BulkAssetUpdate, current_user: User = Depends
     query = {"id": {"$in": body.ids}}
     if current_user.role != UserRole.SUPER_ADMIN:
         query["tenant_id"] = current_user.tenant_id
-    result = await db.assets.update_many(query, {"$set": updates})
+    ops: dict = {"$set": updates}
+    # Back in store (or gone): nobody holds it any more, otherwise the asset page keeps showing the old holder
+    if updates.get("status") in ("available", "disposed"):
+        ops["$unset"] = {"assigned_to": "", "checked_out_to": ""}
+    result = await db.assets.update_many(query, ops)
     await write_audit_log(current_user.id, "bulk_update", "assets", ",".join(body.ids), f"{result.modified_count} assets updated", tenant_id=current_user.tenant_id)
     return {"updated": result.modified_count}
 
