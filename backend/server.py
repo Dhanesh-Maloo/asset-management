@@ -7165,8 +7165,11 @@ async def import_assets(
     else:
         products_list = await db.products.find({"tenant_id": tenant_id, "is_deleted": {"$ne": True}}, {"_id": 0, "id": 1, "name": 1, "tenant_id": 1}).to_list(2000)
     product_map = {p["name"].strip().lower(): p["id"] for p in products_list}
+    # Optional assigned_to_email column: assign on import without notifying (bulk onboarding of existing holdings)
+    tenant_users = await db.users.find({"tenant_id": tenant_id}, {"_id": 0, "id": 1, "email": 1}).to_list(10000)
+    user_by_email = {(u.get("email") or "").strip().lower(): u["id"] for u in tenant_users if u.get("email")}
 
-    created, skipped = 0, []
+    created, skipped, assigned, warnings = 0, [], 0, []
     for i, row in enumerate(rows, start=2):
         asset_tag = str(row.get("asset_tag") or row.get("Asset Tag") or "").strip()
         serial_number = str(row.get("serial_number") or row.get("Serial Number") or "").strip()
@@ -7208,10 +7211,24 @@ async def import_assets(
             purchase_price=_float(row.get("purchase_price") or row.get("Purchase Price") or 0),
             department_id=str(row.get("department_id") or "").strip() or None,
         )
+        holder_email = str(row.get("assigned_to_email") or row.get("Assigned To Email") or "").strip().lower()
+        holder_id = user_by_email.get(holder_email) if holder_email else None
+        if holder_email and not holder_id:
+            warnings.append(f"Row {i}: no user {holder_email} in this organization, imported as available")
+        if holder_id:
+            asset.assigned_to = holder_id
+            asset.assigned_date = str(row.get("assigned_date") or "").strip() or datetime.now(timezone.utc).isoformat()
+            asset.status = AssetStatus.ASSIGNED
         await db.assets.insert_one(asset.model_dump())
         created += 1
+        if holder_id:
+            # No email on purpose: these are existing holdings being recorded, not new hand-overs
+            await _record_history(asset.id, "assigned", current_user.id, "Assigned on import", to_user_id=holder_id)
+            assigned += 1
 
-    return {"created": created, "skipped": len(skipped), "errors": skipped}
+    await write_audit_log(current_user.id, "bulk_create", "asset", "import",
+                          f"Imported {created} assets ({assigned} assigned, no notifications sent)", tenant_id=tenant_id)
+    return {"created": created, "assigned": assigned, "skipped": len(skipped), "errors": skipped, "warnings": warnings}
 
 
 @api_router.get("/assets/import/template")
