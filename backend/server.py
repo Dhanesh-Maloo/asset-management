@@ -7194,8 +7194,8 @@ async def import_assets(
         if not product_id:
             skipped.append(f"Row {i}: product '{pname}' not found — check product_name matches your product catalog")
             continue
-        # Check duplicate serial
-        existing = await db.assets.find_one({"serial_number": serial_number, "tenant_id": tenant_id})
+        # Check duplicate serial (deleted assets don't count, so a removed record can be re-added)
+        existing = await db.assets.find_one({"serial_number": serial_number, "tenant_id": tenant_id, "is_deleted": {"$ne": True}})
         if existing:
             skipped.append(f"Row {i}: serial {serial_number} already exists")
             continue
