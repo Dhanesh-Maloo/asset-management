@@ -12,6 +12,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '.
 import { Separator } from '../components/ui/separator';
 import { Palette, Upload, Settings, Building2, Bell, Database, Trash2, Mail, CheckCircle } from 'lucide-react';
 import { toast } from 'sonner';
+import { useSubmitGuard } from '../lib/useSubmitGuard';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
@@ -33,7 +34,6 @@ const TenantSettings = () => {
   const [tenants, setTenants] = useState([]);
   const [selectedTenantId, setSelectedTenantId] = useState('');
   const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
   const [demoStatus, setDemoStatus] = useState(null);
   const [demoLoading, setDemoLoading] = useState(false);
   const [testEmailLoading, setTestEmailLoading] = useState(false);
@@ -139,10 +139,8 @@ const TenantSettings = () => {
     fetchTenant(tenantId);
   };
 
-  const handleSave = async () => {
+  const [handleSave, saving] = useSubmitGuard(async () => {
     if (!tenant) return;
-    
-    setSaving(true);
     try {
       const payload = {
         ...formData,
@@ -157,11 +155,9 @@ const TenantSettings = () => {
         window.location.reload();
       }, 1000);
     } catch (error) {
-      toast.error('Failed to update settings');
-    } finally {
-      setSaving(false);
+      toast.error(error.response?.data?.detail || 'Failed to update settings');
     }
-  };
+  });
 
   const toggleFeature = (featureId) => {
     setFormData(prev => ({

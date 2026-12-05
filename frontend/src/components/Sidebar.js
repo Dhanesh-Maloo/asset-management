@@ -149,6 +149,7 @@ const Sidebar = ({ isOpen, toggleSidebar }) => {
               onClick={toggleSidebar}
               className="lg:hidden p-1.5 hover:bg-white/10 rounded-md transition-colors"
               data-testid="sidebar-close-btn"
+              aria-label="Close menu"
             >
               <X className="h-4 w-4" />
             </button>

@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
-import axios from 'axios';
+import { useSubmitGuard } from '../lib/useSubmitGuard';
 import { fetchAllPages } from '../lib/fetchAllPages';
+import axios from 'axios';
 import { useAuth } from '../contexts/AuthContext';
 import DashboardLayout from '../components/DashboardLayout';
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card';
@@ -18,6 +19,9 @@ import { toast } from 'sonner';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
+
+// Show the backend's reason when it sent a plain string (e.g. 'Insufficient stock')
+const errMsg = (e, fallback) => (typeof e?.response?.data?.detail === 'string' ? e.response.data.detail : fallback);
 
 const Orders = () => {
   const { user } = useAuth();
@@ -49,9 +53,9 @@ const Orders = () => {
     try {
       const [allOrders, productsRes] = await Promise.all([
         fetchAllPages(axios, `${API}/orders`),
-        axios.get(`${API}/products`)
+        axios.get(`${API}/products`, { params: { limit: 500 } })
       ]);
-      
+
       setOrders(allOrders);
       
       const productsMap = {};
@@ -72,7 +76,7 @@ const Orders = () => {
     }
   };
 
-  const handleCheckerApprove = async (orderId) => {
+  const [handleCheckerApprove, handleCheckerApproveBusy] = useSubmitGuard(async (orderId) => {
     try {
       await axios.post(`${API}/orders/${orderId}/checker-approve`, null, {
         params: { comments: 'Checked and verified' }
@@ -80,11 +84,11 @@ const Orders = () => {
       toast.success('Order approved by checker');
       fetchData();
     } catch (error) {
-      toast.error('Failed to approve order');
+      toast.error(errMsg(error, 'Failed to approve order'));
     }
-  };
+  });
 
-  const handleApproverApprove = async (orderId) => {
+  const [handleApproverApprove, handleApproverApproveBusy] = useSubmitGuard(async (orderId) => {
     try {
       await axios.post(`${API}/orders/${orderId}/approver-approve`, null, {
         params: { comments: 'Final approval granted' }
@@ -92,11 +96,11 @@ const Orders = () => {
       toast.success('Order approved - Ready for fulfillment');
       fetchData();
     } catch (error) {
-      toast.error('Failed to approve order');
+      toast.error(errMsg(error, 'Failed to approve order'));
     }
-  };
+  });
 
-  const handleReject = async () => {
+  const [handleReject, handleRejectBusy] = useSubmitGuard(async () => {
     if (!rejectionReason.trim()) {
       toast.error('Please provide a rejection reason');
       return;
@@ -111,9 +115,9 @@ const Orders = () => {
       setRejectionReason('');
       fetchData();
     } catch (error) {
-      toast.error('Failed to reject order');
+      toast.error(errMsg(error, 'Failed to reject order'));
     }
-  };
+  });
 
   const openDispatchDialog = async (order) => {
     setDispatchOrder(order);
@@ -129,14 +133,14 @@ const Orders = () => {
       setAvailableUnits(res.data);
       setLocationOptions(locRes.data.map((l) => l.name).filter(Boolean));
     } catch (error) {
-      toast.error('Failed to load available units in store');
+      toast.error(errMsg(error, 'Failed to load available units in store'));
       setAvailableUnits([]);
     } finally {
       setLoadingUnits(false);
     }
   };
 
-  const handleConfirmReceived = async (order) => {
+  const [handleConfirmReceived, handleConfirmReceivedBusy] = useSubmitGuard(async (order) => {
     try {
       await axios.post(`${API}/orders/${order.id}/confirm-received`);
       toast.success('Marked as received');
@@ -144,7 +148,7 @@ const Orders = () => {
     } catch (error) {
       toast.error(error.response?.data?.detail || 'Could not confirm receipt');
     }
-  };
+  });
 
   // Where an order is on its way: requested -> approved -> dispatched -> received
   const orderTrail = (order) => {
@@ -158,7 +162,7 @@ const Orders = () => {
     ];
   };
 
-  const handleDispatch = async () => {
+  const [handleDispatch, handleDispatchBusy] = useSubmitGuard(async () => {
     if (!dispatchOrder) return;
     if (!dispatchLocation.trim()) {
       toast.error('Enter where this unit is being dispatched to');
@@ -179,9 +183,9 @@ const Orders = () => {
     } finally {
       setDispatching(false);
     }
-  };
+  });
 
-  const handleDeleteOrder = async () => {
+  const [handleDeleteOrder, handleDeleteOrderBusy] = useSubmitGuard(async () => {
     try {
       await axios.delete(`${API}/orders/${orderToDelete.id}`);
       toast.success('Order deleted successfully');
@@ -191,7 +195,7 @@ const Orders = () => {
     } catch (error) {
       toast.error(error.response?.data?.detail || 'Failed to delete order');
     }
-  };
+  });
 
   const handleExportCSV = async () => {
     try {
@@ -203,7 +207,7 @@ const Orders = () => {
       a.click();
       URL.revokeObjectURL(url);
     } catch (error) {
-      toast.error('Failed to export CSV');
+      toast.error(errMsg(error, 'Failed to export CSV'));
     }
   };
 
@@ -277,7 +281,7 @@ const Orders = () => {
       if (isChecker) {
         return (
           <div className="flex gap-2">
-            <Button 
+            <Button disabled={handleCheckerApproveBusy} 
               size="sm" 
               onClick={() => handleCheckerApprove(order.id)}
               data-testid={`checker-approve-btn-${order.id}`}
@@ -304,7 +308,7 @@ const Orders = () => {
     if (order.approval_stage === 'checker' && isApprover) {
       return (
         <div className="flex gap-2">
-          <Button 
+          <Button disabled={handleApproverApproveBusy} 
             size="sm" 
             onClick={() => handleApproverApprove(order.id)}
             data-testid={`approver-approve-btn-${order.id}`}
@@ -337,7 +341,7 @@ const Orders = () => {
   return (
     <DashboardLayout>
       <div className="p-6 md:p-8 max-w-7xl mx-auto animate-fade-in" data-testid="orders-page">
-        <div className="mb-8 flex items-center justify-between">
+        <div className="mb-8 flex flex-wrap items-center justify-between gap-4">
           <div>
             <h1 className="text-2xl md:text-3xl font-bold font-heading tracking-tight mb-1">
               Orders
@@ -357,7 +361,7 @@ const Orders = () => {
         {/* Workflow Explanation */}
         <Card className="mb-6 bg-gradient-to-r from-primary/5 to-violet-500/5 border-primary/20">
           <CardContent className="p-4">
-            <div className="flex items-center gap-4">
+            <div className="flex flex-wrap items-center gap-4">
               <div className="flex items-center gap-2">
                 <div className="bg-muted p-2 rounded">
                   <UserCog className="h-5 w-5 text-slate-600" />
@@ -367,7 +371,7 @@ const Orders = () => {
                   <p className="text-xs text-muted-foreground">Creates order</p>
                 </div>
               </div>
-              <ArrowRight className="h-5 w-5 text-slate-400" />
+              <ArrowRight className="hidden sm:block h-5 w-5 text-slate-400" />
               <div className="flex items-center gap-2">
                 <div className="bg-blue-500/10 p-2 rounded-md">
                   <UserCheck className="h-5 w-5 text-blue-600 dark:text-blue-400" />
@@ -377,7 +381,7 @@ const Orders = () => {
                   <p className="text-xs text-muted-foreground">Reviews & verifies</p>
                 </div>
               </div>
-              <ArrowRight className="h-5 w-5 text-slate-400" />
+              <ArrowRight className="hidden sm:block h-5 w-5 text-slate-400" />
               <div className="flex items-center gap-2">
                 <div className="bg-emerald-500/10 p-2 rounded-md">
                   <CheckCircle className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />
@@ -461,7 +465,7 @@ const Orders = () => {
                             </div>
                           )}
                           {order.status === 'fulfilled' && !order.received_at && (order.user_id === user.id || canManage) && (
-                            <Button
+                            <Button disabled={handleConfirmReceivedBusy}
                               size="sm"
                               variant="outline"
                               className="mt-2 h-7 text-xs"
@@ -500,6 +504,7 @@ const Orders = () => {
                                   size="sm"
                                   variant="ghost"
                                   className="text-destructive hover:text-destructive"
+                                  aria-label="Delete order"
                                   onClick={() => { setOrderToDelete(order); setDeleteDialogOpen(true); }}
                                 >
                                   <Trash2 className="h-4 w-4" />
@@ -542,7 +547,7 @@ const Orders = () => {
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setRejectDialogOpen(false)}>Cancel</Button>
-            <Button variant="destructive" onClick={handleReject} data-testid="confirm-reject-btn">
+            <Button disabled={handleRejectBusy} variant="destructive" onClick={handleReject} data-testid="confirm-reject-btn">
               Confirm Rejection
             </Button>
           </DialogFooter>
@@ -615,7 +620,7 @@ const Orders = () => {
             <Button variant="outline" onClick={() => setDispatchDialogOpen(false)}>Cancel</Button>
             <Button
               onClick={handleDispatch}
-              disabled={dispatching || loadingUnits || availableUnits.length === 0 || !dispatchLocation.trim()}
+              disabled={(dispatching || loadingUnits || availableUnits.length === 0 || !dispatchLocation.trim()) || handleDispatchBusy}
               data-testid="confirm-dispatch-btn"
             >
               {dispatching ? 'Dispatching...' : dispatchLocation.trim() ? `Dispatch to ${dispatchLocation.trim()}` : 'Confirm Dispatch'}
@@ -634,7 +639,7 @@ const Orders = () => {
           </DialogHeader>
           <DialogFooter>
             <Button variant="outline" onClick={() => setDeleteDialogOpen(false)}>Cancel</Button>
-            <Button variant="destructive" onClick={handleDeleteOrder}>Delete</Button>
+            <Button disabled={handleDeleteOrderBusy} variant="destructive" onClick={handleDeleteOrder}>Delete</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

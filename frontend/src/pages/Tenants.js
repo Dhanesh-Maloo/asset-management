@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useSubmitGuard } from '../lib/useSubmitGuard';
 import axios from 'axios';
 import DashboardLayout from '../components/DashboardLayout';
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card';
@@ -65,7 +66,7 @@ const Tenants = () => {
     }
   };
 
-  const handleCreate = async (e) => {
+  const [handleCreate, handleCreateBusy] = useSubmitGuard(async (e) => {
     e.preventDefault();
     try {
       await axios.post(`${API}/auth/signup`, null, {
@@ -92,7 +93,7 @@ const Tenants = () => {
         : 'Failed to create tenant';
       toast.error(msg);
     }
-  };
+  });
 
   const openOverview = async (tenant) => {
     setOverview({ tenant });
@@ -114,7 +115,7 @@ const Tenants = () => {
     setTierDialogOpen(true);
   };
 
-  const handleTierChange = async () => {
+  const [handleTierChange, handleTierChangeBusy] = useSubmitGuard(async () => {
     if (!selectedTierId) {
       toast.error('Please select a tier');
       return;
@@ -127,7 +128,7 @@ const Tenants = () => {
     } catch (error) {
       toast.error(error.response?.data?.detail || 'Failed to update subscription');
     }
-  };
+  });
 
   const getTierName = (tierId) => {
     const tier = tiers.find((t) => t.id === tierId);
@@ -144,7 +145,7 @@ const Tenants = () => {
     setDeleteDialogOpen(true);
   };
 
-  const handleDeleteTenant = async () => {
+  const [handleDeleteTenant, handleDeleteTenantBusy] = useSubmitGuard(async () => {
     try {
       await axios.delete(`${API}/tenants/${tenantToDelete.id}`);
       toast.success(`Tenant "${tenantToDelete.name}" deleted`);
@@ -154,12 +155,12 @@ const Tenants = () => {
     } catch (error) {
       toast.error(error.response?.data?.detail || 'Failed to delete tenant');
     }
-  };
+  });
 
   return (
     <DashboardLayout>
       <div className="p-6 md:p-8 max-w-7xl mx-auto animate-fade-in" data-testid="tenants-page">
-        <div className="mb-8 flex items-center justify-between">
+        <div className="mb-8 flex flex-wrap items-center justify-between gap-4">
           <div>
             <h1 className="text-2xl md:text-3xl font-bold font-heading tracking-tight mb-1">
               Tenant Management
@@ -277,7 +278,7 @@ const Tenants = () => {
                   data-testid="tenant-name-input"
                 />
               </div>
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <Label htmlFor="domain">Domain *</Label>
                   <Input
@@ -325,7 +326,7 @@ const Tenants = () => {
                 <User className="h-4 w-4" />
                 Tenant Admin Account
               </div>
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <Label htmlFor="admin_name">Admin Name *</Label>
                   <Input
@@ -368,7 +369,7 @@ const Tenants = () => {
 
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setDialogOpen(false)}>Cancel</Button>
-              <Button type="submit" data-testid="submit-tenant-btn">
+              <Button disabled={handleCreateBusy} type="submit" data-testid="submit-tenant-btn">
                 <Building2 className="h-4 w-4 mr-2" />
                 Create Tenant
               </Button>
@@ -477,7 +478,7 @@ const Tenants = () => {
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setTierDialogOpen(false)}>Cancel</Button>
-            <Button onClick={handleTierChange} data-testid="confirm-tier-change-btn">Update Subscription</Button>
+            <Button disabled={handleTierChangeBusy} onClick={handleTierChange} data-testid="confirm-tier-change-btn">Update Subscription</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -493,7 +494,7 @@ const Tenants = () => {
           </DialogHeader>
           <DialogFooter>
             <Button variant="outline" onClick={() => setDeleteDialogOpen(false)}>Cancel</Button>
-            <Button variant="destructive" onClick={handleDeleteTenant} data-testid="confirm-delete-tenant-btn">
+            <Button disabled={handleDeleteTenantBusy} variant="destructive" onClick={handleDeleteTenant} data-testid="confirm-delete-tenant-btn">
               <Trash2 className="h-4 w-4 mr-2" />
               Delete Tenant
             </Button>

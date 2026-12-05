@@ -1,6 +1,5 @@
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
-import { fetchAllPages } from '../lib/fetchAllPages';
 import { useAuth } from '../contexts/AuthContext';
 import DashboardLayout from '../components/DashboardLayout';
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card';
@@ -14,6 +13,8 @@ import { Label } from '../components/ui/label';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table';
 import { CalendarDays, Plus, Check, X, Clock, Laptop } from 'lucide-react';
 import { toast } from 'sonner';
+import { useSubmitGuard } from '../lib/useSubmitGuard';
+import { fetchAllPages } from '../lib/fetchAllPages';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -41,7 +42,7 @@ const Reservations = () => {
   const [assets, setAssets] = useState([]);
   const [loading, setLoading] = useState(true);
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
+  const [loadError, setLoadError] = useState(false);
 
   const [formData, setFormData] = useState({
     asset_id: '',
@@ -59,7 +60,9 @@ const Reservations = () => {
     try {
       const res = await axios.get(`${API}/reservations`);
       setReservations(res.data);
+      setLoadError(false);
     } catch (error) {
+      setLoadError(true);
       toast.error(error.response?.data?.detail || 'Failed to load reservations');
     } finally {
       setLoading(false);
@@ -80,8 +83,7 @@ const Reservations = () => {
     setCreateDialogOpen(true);
   };
 
-  const handleCreate = async (e) => {
-    e.preventDefault();
+  const [handleCreate, submitting] = useSubmitGuard(async (e) => {
     if (!formData.asset_id) { toast.error('Please select an asset'); return; }
     if (!formData.start_date) { toast.error('Please enter a start date'); return; }
     if (!formData.end_date) { toast.error('Please enter an end date'); return; }
@@ -89,7 +91,6 @@ const Reservations = () => {
       toast.error('End date must be on or after start date');
       return;
     }
-    setSubmitting(true);
     try {
       await axios.post(`${API}/reservations`, formData);
       toast.success('Reservation created successfully');
@@ -97,10 +98,8 @@ const Reservations = () => {
       fetchReservations();
     } catch (error) {
       toast.error(error.response?.data?.detail || 'Failed to create reservation');
-    } finally {
-      setSubmitting(false);
     }
-  };
+  });
 
   const handleStatusUpdate = async (id, status) => {
     try {
@@ -141,7 +140,7 @@ const Reservations = () => {
     <DashboardLayout>
       <div className="p-6 md:p-8 max-w-7xl mx-auto animate-fade-in">
         {/* Page Header */}
-        <div className="mb-8 flex items-center justify-between">
+        <div className="mb-8 flex flex-wrap items-center justify-between gap-4">
           <div>
             <h1 className="text-2xl md:text-3xl font-bold font-heading tracking-tight mb-1">
               Asset Reservations
@@ -170,6 +169,11 @@ const Reservations = () => {
                 {[...Array(5)].map((_, i) => (
                   <div key={i} className="h-14 shimmer rounded-md" />
                 ))}
+              </div>
+            ) : loadError ? (
+              <div className="text-center py-16">
+                <p className="text-muted-foreground mb-3">Couldn't load reservations.</p>
+                <Button variant="outline" onClick={fetchReservations}>Retry</Button>
               </div>
             ) : reservations.length === 0 ? (
               <div className="text-center py-16">
@@ -271,6 +275,7 @@ const Reservations = () => {
                                 className="text-muted-foreground hover:text-destructive hover:bg-destructive/10"
                                 onClick={() => handleDelete(reservation.id)}
                                 title="Delete reservation"
+                                aria-label="Delete reservation"
                               >
                                 <X className="h-3.5 w-3.5" />
                               </Button>

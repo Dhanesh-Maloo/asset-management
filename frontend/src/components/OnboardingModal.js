@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from './ui/dialog';
 import { Button } from './ui/button';
 import { useNavigate } from 'react-router-dom';
+import { useAuth } from '../contexts/AuthContext';
 import { Package, Laptop, Users, CheckCircle2, ArrowRight, Sparkles } from 'lucide-react';
 
 const STEPS = [
@@ -38,6 +39,9 @@ const OnboardingModal = () => {
   const [open, setOpen] = useState(false);
   const [completed, setCompleted] = useState({});
   const navigate = useNavigate();
+  const { user } = useAuth();
+  // Only admins can open the Employees page.
+  const steps = STEPS.filter((st) => st.key !== 'user' || ['super_admin', 'tenant_admin'].includes(user?.role));
 
   useEffect(() => {
     const dismissed = localStorage.getItem(STORAGE_KEY);
@@ -68,7 +72,7 @@ const OnboardingModal = () => {
     setOpen(false);
   };
 
-  const allDone = STEPS.every(s => completed[s.key]);
+  const allDone = steps.every(s => completed[s.key]);
 
   return (
     <Dialog open={open} onOpenChange={(v) => { if (!v) handleDismiss(); }}>
@@ -79,12 +83,12 @@ const OnboardingModal = () => {
             <DialogTitle className="text-xl">Welcome to Ownix!</DialogTitle>
           </div>
           <DialogDescription>
-            Let's get you set up in 3 quick steps. You can always come back to this later.
+            Let's get you set up in a few quick steps. You can always come back to this later.
           </DialogDescription>
         </DialogHeader>
 
         <div className="space-y-3 py-2">
-          {STEPS.map((step) => {
+          {steps.map((step) => {
             const Icon = step.icon;
             const done = completed[step.key];
             return (

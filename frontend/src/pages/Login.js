@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useSubmitGuard } from '../lib/useSubmitGuard';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { toast } from 'sonner';
@@ -18,8 +19,7 @@ const Login = () => {
   const [loading, setLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
+  const [handleSubmit] = useSubmitGuard(async (e) => {
     setLoading(true);
     const result = await login(formData.email, formData.password);
     if (result.success) {
@@ -29,7 +29,7 @@ const Login = () => {
       toast.error(result.error || 'Login failed');
     }
     setLoading(false);
-  };
+  });
 
   return (
     <div style={{ display: 'flex', minHeight: '100vh', fontFamily: 'Inter, system-ui, sans-serif' }}>
@@ -65,7 +65,7 @@ const Login = () => {
         <div style={{ display: 'flex', alignItems: 'center', gap: '12px', position: 'relative', zIndex: 1 }}>
           <div style={{
             width: '42px', height: '42px',
-            background: '#2563eb',
+            background: 'hsl(var(--primary))',
             borderRadius: '10px',
             display: 'flex', alignItems: 'center', justifyContent: 'center',
             boxShadow: '0 4px 14px rgba(37,99,235,0.4)',
@@ -139,7 +139,7 @@ const Login = () => {
 
           {/* Mobile logo */}
           <div className="flex lg:hidden" style={{ alignItems: 'center', gap: '10px', marginBottom: '32px' }}>
-            <div style={{ width: '36px', height: '36px', background: '#2563eb', borderRadius: '8px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+            <div style={{ width: '36px', height: '36px', background: 'hsl(var(--primary))', borderRadius: '8px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
               <Boxes size={18} color="white" />
             </div>
             <span style={{ fontWeight: 700, fontSize: '15px', color: '#111827' }}>Ownix</span>
@@ -160,6 +160,7 @@ const Login = () => {
               </label>
               <input
                 id="email"
+                className="auth-field"
                 type="email"
                 placeholder="you@company.com"
                 value={formData.email}
@@ -183,7 +184,7 @@ const Login = () => {
                 <a
                   href="/forgot-password"
                   data-testid="forgot-password-link"
-                  style={{ fontSize: '12px', color: '#2563eb', textDecoration: 'none', fontWeight: 500 }}
+                  style={{ fontSize: '12px', color: 'hsl(var(--primary))', textDecoration: 'none', fontWeight: 500 }}
                 >
                   Forgot password?
                 </a>
@@ -191,6 +192,7 @@ const Login = () => {
               <div style={{ position: 'relative' }}>
               <input
                 id="password"
+                className="auth-field"
                 type={showPassword ? 'text' : 'password'}
                 placeholder="••••••••"
                 value={formData.password}
@@ -223,7 +225,7 @@ const Login = () => {
               data-testid="login-submit-btn"
               style={{
                 width: '100%', padding: '11px',
-                background: loading ? '#93c5fd' : '#2563eb',
+                background: loading ? '#93c5fd' : 'hsl(var(--primary))',
                 color: 'white', border: 'none',
                 borderRadius: '10px', fontSize: '15px', fontWeight: 600,
                 cursor: loading ? 'not-allowed' : 'pointer',
@@ -239,7 +241,7 @@ const Login = () => {
 
           <p style={{ textAlign: 'center', fontSize: '14px', color: '#64748b', marginTop: '20px' }}>
             Don't have an account?{' '}
-            <a href="/signup" style={{ color: '#2563eb', fontWeight: 600, textDecoration: 'none' }}>
+            <a href="/signup" style={{ color: 'hsl(var(--primary))', fontWeight: 600, textDecoration: 'none' }}>
               Start your free trial
             </a>
           </p>

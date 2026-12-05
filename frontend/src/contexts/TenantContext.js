@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import axios from 'axios';
+import { useAuth } from './AuthContext';
 
 const TenantContext = createContext(null);
 
@@ -11,36 +12,45 @@ const DEFAULT_BRANDING = {
   primary_color: '#4F46E5',
   secondary_color: '#F1F5F9',
   company_name: 'Ownix',
-  enabled_features: ['products', 'orders', 'assets', 'tickets', 'users', 'groups', 'workflows']
+  enabled_features: ['products', 'orders', 'assets', 'tickets', 'users', 'groups', 'workflows'],
+  currency: 'INR'
 };
 
 export const TenantProvider = ({ children }) => {
+  const { user, token } = useAuth();
   const [tenantBranding, setTenantBranding] = useState(DEFAULT_BRANDING);
   const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    fetchTenantBranding();
-  }, []);
+  const tenantId = user?.tenant_id;
 
   const fetchTenantBranding = async () => {
+    // No signed-in tenant user (logged out, or super admin): show the default branding.
+    if (!token || !tenantId) {
+      setTenantBranding(DEFAULT_BRANDING);
+      setLoading(false);
+      return;
+    }
     try {
-      const user = JSON.parse(localStorage.getItem('user') || '{}');
-      if (user.tenant_id) {
-        const response = await axios.get(`${API}/tenants/${user.tenant_id}`);
-        setTenantBranding({
-          logo_url: response.data.logo_url || '',
-          primary_color: response.data.primary_color || '#4F46E5',
-          secondary_color: response.data.secondary_color || '#F1F5F9',
-          company_name: response.data.company_name || response.data.name,
-          enabled_features: response.data.enabled_features || DEFAULT_BRANDING.enabled_features
-        });
-      }
+      const response = await axios.get(`${API}/tenants/${tenantId}`);
+      setTenantBranding({
+        logo_url: response.data.logo_url || '',
+        primary_color: response.data.primary_color || '#4F46E5',
+        secondary_color: response.data.secondary_color || '#F1F5F9',
+        company_name: response.data.company_name || response.data.name,
+        enabled_features: response.data.enabled_features || DEFAULT_BRANDING.enabled_features,
+        currency: response.data.settings?.currency || 'INR'
+      });
     } catch (error) {
       console.error('Failed to fetch tenant branding', error);
     } finally {
       setLoading(false);
     }
   };
+
+  // Refetch whenever the signed-in tenant changes (login, logout, switching accounts).
+  useEffect(() => {
+    fetchTenantBranding();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tenantId, token]);
 
   const isFeatureEnabled = (feature) => {
     return tenantBranding.enabled_features.includes(feature);
@@ -51,7 +61,7 @@ export const TenantProvider = ({ children }) => {
   };
 
   return (
-    <TenantContext.Provider value={{ tenantBranding, isFeatureEnabled, refreshBranding, loading }}>
+    <TenantContext.Provider value={{ tenantBranding, currency: tenantBranding.currency || 'INR', isFeatureEnabled, refreshBranding, loading }}>
       {children}
     </TenantContext.Provider>
   );

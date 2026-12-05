@@ -4,6 +4,8 @@ import { useAuth } from '../contexts/AuthContext';
 import DashboardLayout from '../components/DashboardLayout';
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card';
 import { toast } from 'sonner';
+import { useTenant } from '../contexts/TenantContext';
+import { formatMoney } from '../lib/formatMoney';
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
   PieChart, Pie, Cell, Legend
@@ -17,6 +19,8 @@ const COLORS = ['#4F46E5', '#06B6D4', '#10B981', '#F59E0B', '#EF4444', '#8B5CF6'
 
 const Reports = () => {
   const { user } = useAuth();
+  const { currency } = useTenant();
+  const [loadError, setLoadError] = useState(false);
   const [activeReport, setActiveReport] = useState('assets-dept');
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -31,18 +35,20 @@ const Reports = () => {
 
   useEffect(() => { fetchReport(activeReport); }, [activeReport]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const fetchReport = async (id) => {
+  const fetchReport = async (id, days = warrantyDays) => {
     setLoading(true);
     setData(null);
+    setLoadError(false);
     try {
       let url = '';
       if (id === 'assets-dept') url = `${API}/reports/assets-by-department`;
       else if (id === 'maintenance-costs') url = `${API}/reports/maintenance-costs`;
-      else if (id === 'expiring-warranties') url = `${API}/reports/expiring-warranties?days=${warrantyDays}`;
+      else if (id === 'expiring-warranties') url = `${API}/reports/expiring-warranties?days=${days}`;
       else if (id === 'depreciation') url = `${API}/reports/asset-depreciation`;
       const res = await axios.get(url);
       setData(res.data);
     } catch (e) {
+      setLoadError(true);
       toast.error('Failed to load report');
     } finally {
       setLoading(false);
@@ -124,7 +130,7 @@ const Reports = () => {
           <div className="flex items-center gap-3 mb-4">
             <label className="text-sm font-medium text-slate-700">Show warranties expiring within:</label>
             {[30, 60, 90, 180].map(d => (
-              <button key={d} onClick={() => { setWarrantyDays(d); fetchReport('expiring-warranties'); }}
+              <button key={d} onClick={() => { setWarrantyDays(d); fetchReport('expiring-warranties', d); }}
                 className={`px-3 py-1 rounded-lg text-sm font-medium transition-colors ${warrantyDays === d ? 'bg-primary text-white' : 'bg-muted text-slate-600 hover:bg-slate-200'}`}>
                 {d} days
               </button>
@@ -136,6 +142,11 @@ const Reports = () => {
           <div className="space-y-3" aria-busy="true" aria-label="Loading report">
             {[...Array(6)].map((_, i) => <div key={i} className="h-14 shimmer rounded-md" />)}
           </div>
+        ) : loadError ? (
+          <Card><CardContent className="py-20 text-center">
+            <p className="text-muted-foreground mb-3">Couldn't load this report.</p>
+            <button onClick={() => fetchReport(activeReport)} className="text-primary hover:underline text-sm">Retry</button>
+          </CardContent></Card>
         ) : !data || data.length === 0 ? (
           <Card><CardContent className="py-20 text-center">
             <FileBarChart className="h-12 w-12 mx-auto text-slate-300 mb-3" />
@@ -168,7 +179,7 @@ const Reports = () => {
                         <Pie data={data.filter(d => d.total_value > 0)} dataKey="total_value" nameKey="department" cx="50%" cy="50%" outerRadius={100} label={({ department, percent }) => `${department} (${(percent * 100).toFixed(0)}%)`}>
                           {data.map((_, i) => <Cell key={i} fill={COLORS[i % COLORS.length]} />)}
                         </Pie>
-                        <Tooltip formatter={v => `₹${v.toLocaleString()}`} />
+                        <Tooltip formatter={v => formatMoney(v, currency)} />
                       </PieChart>
                     </ResponsiveContainer>
                   </CardContent>
@@ -190,19 +201,19 @@ const Reports = () => {
                           <tr key={i} className="border-b border-slate-50 hover:bg-muted/50">
                             <td className="py-2">{d.department}</td>
                             <td className="py-2 text-right font-medium">{d.asset_count}</td>
-                            <td className="py-2 text-right">₹{d.total_value.toLocaleString()}</td>
-                            <td className="py-2 text-right text-green-700 dark:text-green-400">₹{(d.current_value || 0).toLocaleString()}</td>
-                            <td className="py-2 text-right text-red-600 dark:text-red-400">₹{(d.depreciation || 0).toLocaleString()}</td>
-                            <td className="py-2 text-right">₹{(d.amc_annual_cost || 0).toLocaleString()}</td>
+                            <td className="py-2 text-right">{formatMoney(d.total_value, currency)}</td>
+                            <td className="py-2 text-right text-green-700 dark:text-green-400">{formatMoney((d.current_value || 0), currency)}</td>
+                            <td className="py-2 text-right text-red-600 dark:text-red-400">{formatMoney((d.depreciation || 0), currency)}</td>
+                            <td className="py-2 text-right">{formatMoney((d.amc_annual_cost || 0), currency)}</td>
                           </tr>
                         ))}</tbody>
                         <tfoot><tr className="font-bold border-t-2">
                           <td className="py-2">Total</td>
                           <td className="py-2 text-right">{data.reduce((s, d) => s + d.asset_count, 0)}</td>
-                          <td className="py-2 text-right">₹{data.reduce((s, d) => s + d.total_value, 0).toLocaleString()}</td>
-                          <td className="py-2 text-right text-green-700 dark:text-green-400">₹{data.reduce((s, d) => s + (d.current_value || 0), 0).toLocaleString()}</td>
-                          <td className="py-2 text-right text-red-600 dark:text-red-400">₹{data.reduce((s, d) => s + (d.depreciation || 0), 0).toLocaleString()}</td>
-                          <td className="py-2 text-right">₹{data.reduce((s, d) => s + (d.amc_annual_cost || 0), 0).toLocaleString()}</td>
+                          <td className="py-2 text-right">{formatMoney(data.reduce((s, d) => s + d.total_value, 0), currency)}</td>
+                          <td className="py-2 text-right text-green-700 dark:text-green-400">{formatMoney(data.reduce((s, d) => s + (d.current_value || 0), 0), currency)}</td>
+                          <td className="py-2 text-right text-red-600 dark:text-red-400">{formatMoney(data.reduce((s, d) => s + (d.depreciation || 0), 0), currency)}</td>
+                          <td className="py-2 text-right">{formatMoney(data.reduce((s, d) => s + (d.amc_annual_cost || 0), 0), currency)}</td>
                         </tr></tfoot>
                       </table>
                     </div>
@@ -221,8 +232,8 @@ const Reports = () => {
                       <BarChart data={data}>
                         <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
                         <XAxis dataKey="month" tick={{ fontSize: 12 }} />
-                        <YAxis tick={{ fontSize: 12 }} tickFormatter={v => `₹${v}`} />
-                        <Tooltip formatter={v => `₹${v.toLocaleString()}`} />
+                        <YAxis tick={{ fontSize: 12 }} tickFormatter={v => formatMoney(v, currency)} />
+                        <Tooltip formatter={v => formatMoney(v, currency)} />
                         <Bar dataKey="cost" fill="#10B981" radius={[4, 4, 0, 0]} name="Cost" />
                       </BarChart>
                     </ResponsiveContainer>
@@ -235,12 +246,12 @@ const Reports = () => {
                       {data.map((d, i) => (
                         <div key={i} className="flex items-center justify-between py-2 border-b border-slate-50 last:border-0">
                           <span className="text-sm text-slate-600">{d.month}</span>
-                          <span className="font-semibold">₹{(d.cost || 0).toLocaleString()}</span>
+                          <span className="font-semibold">{formatMoney((d.cost || 0), currency)}</span>
                         </div>
                       ))}
                       <div className="flex items-center justify-between py-2 font-bold border-t-2">
                         <span>Total</span>
-                        <span className="text-green-700 dark:text-green-400">₹{data.reduce((s, d) => s + (d.cost || 0), 0).toLocaleString()}</span>
+                        <span className="text-green-700 dark:text-green-400">{formatMoney(data.reduce((s, d) => s + (d.cost || 0), 0), currency)}</span>
                       </div>
                     </div>
                   </CardContent>
@@ -306,18 +317,18 @@ const Reports = () => {
                           <tr key={i} className="hover:bg-muted/50">
                             <td className="px-4 py-3 font-medium">{a.asset_tag}</td>
                             <td className="px-4 py-3 text-slate-600">{a.serial_number}</td>
-                            <td className="px-4 py-3">₹{(a.purchase_price || 0).toLocaleString()}</td>
-                            <td className="px-4 py-3 font-medium text-green-700 dark:text-green-400">₹{(a.current_value || 0).toLocaleString()}</td>
-                            <td className="px-4 py-3 text-red-600 dark:text-red-400">₹{(a.depreciation || 0).toLocaleString()}</td>
+                            <td className="px-4 py-3">{formatMoney((a.purchase_price || 0), currency)}</td>
+                            <td className="px-4 py-3 font-medium text-green-700 dark:text-green-400">{formatMoney((a.current_value || 0), currency)}</td>
+                            <td className="px-4 py-3 text-red-600 dark:text-red-400">{formatMoney((a.depreciation || 0), currency)}</td>
                             <td className="px-4 py-3">{a.years_old}</td>
                           </tr>
                         ))}
                       </tbody>
                       <tfoot><tr className="font-bold border-t-2">
                         <td className="px-4 py-2" colSpan={2}>Total</td>
-                        <td className="px-4 py-2">₹{data.reduce((s, a) => s + (a.purchase_price || 0), 0).toLocaleString()}</td>
-                        <td className="px-4 py-2 text-green-700 dark:text-green-400">₹{data.reduce((s, a) => s + (a.current_value || 0), 0).toLocaleString()}</td>
-                        <td className="px-4 py-2 text-red-600 dark:text-red-400">₹{data.reduce((s, a) => s + (a.depreciation || 0), 0).toLocaleString()}</td>
+                        <td className="px-4 py-2">{formatMoney(data.reduce((s, a) => s + (a.purchase_price || 0), 0), currency)}</td>
+                        <td className="px-4 py-2 text-green-700 dark:text-green-400">{formatMoney(data.reduce((s, a) => s + (a.current_value || 0), 0), currency)}</td>
+                        <td className="px-4 py-2 text-red-600 dark:text-red-400">{formatMoney(data.reduce((s, a) => s + (a.depreciation || 0), 0), currency)}</td>
                         <td></td>
                       </tr></tfoot>
                     </table>

@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useSubmitGuard } from '../lib/useSubmitGuard';
 import { validatePassword } from '../lib/validatePassword';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import axios from 'axios';
@@ -31,8 +32,7 @@ const ResetPassword = () => {
     }
   }, [searchParams]);
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
+  const [handleSubmit] = useSubmitGuard(async (e) => {
     if (newPassword !== confirmPassword) {
       toast.error('Passwords do not match');
       return;
@@ -54,7 +54,7 @@ const ResetPassword = () => {
     } finally {
       setLoading(false);
     }
-  };
+  });
 
   return (
     <div className="min-h-screen flex flex-col items-center justify-center bg-sidebar relative overflow-hidden p-4">

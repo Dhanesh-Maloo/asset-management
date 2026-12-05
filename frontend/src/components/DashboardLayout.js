@@ -167,6 +167,7 @@ const DashboardLayout = ({ children }) => {
             onClick={() => setSidebarOpen(true)}
             className="lg:hidden p-2 hover:bg-accent rounded-md transition-colors"
             data-testid="mobile-menu-btn"
+            aria-label="Open menu"
           >
             <Menu className="h-5 w-5" />
           </button>
@@ -190,6 +191,7 @@ const DashboardLayout = ({ children }) => {
           <button
             onClick={() => setPaletteOpen(true)}
             className="md:hidden p-2 hover:bg-accent rounded-md transition-colors"
+            aria-label="Search"
           >
             <Search className="h-5 w-5 text-muted-foreground" />
           </button>
@@ -202,6 +204,7 @@ const DashboardLayout = ({ children }) => {
               onClick={() => setDarkMode(!darkMode)}
               className="p-2 hover:bg-accent rounded-md transition-colors"
               title={darkMode ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+              aria-label={darkMode ? 'Switch to light mode' : 'Switch to dark mode'}
             >
               {darkMode
                 ? <Sun className="h-[18px] w-[18px] text-amber-400" />
@@ -214,6 +217,8 @@ const DashboardLayout = ({ children }) => {
                 onClick={toggleBell}
                 className="relative p-2 hover:bg-accent rounded-md transition-colors"
                 data-testid="notification-bell"
+                aria-label="Notifications"
+                aria-expanded={notifOpen}
               >
                 <Bell className="h-[18px] w-[18px] text-muted-foreground" />
                 {totalCount > 0 && (
@@ -242,12 +247,15 @@ const DashboardLayout = ({ children }) => {
                       </div>
                     ) : (
                       visibleNotifications.map((n, i) => (
-                        <a
+                        <div
                           key={n.type || i}
-                          href={n.link || '#'}
-                          onClick={(e) => { e.preventDefault(); setNotifOpen(false); if (n.link) navigate(n.link); }}
                           className={`flex items-start gap-3 px-4 py-3 hover:bg-accent transition-colors border-b border-border/50 last:border-0 ${newTypes.includes(n.type) ? 'bg-primary/5' : ''}`}
                         >
+                          <a
+                            href={n.link || '#'}
+                            onClick={(e) => { e.preventDefault(); setNotifOpen(false); if (n.link) navigate(n.link); }}
+                            className="flex flex-1 min-w-0 items-start gap-3"
+                          >
                           <span className="text-lg mt-0.5">{typeIcon(n.type)}</span>
                           <div className="flex-1 min-w-0">
                             <p className="text-sm font-medium leading-snug">{n.message}</p>
@@ -256,6 +264,7 @@ const DashboardLayout = ({ children }) => {
                           <span className={`text-xs font-bold rounded-full px-2 py-0.5 mt-0.5 ${newTypes.includes(n.type) ? 'text-white bg-primary' : 'text-muted-foreground bg-muted'}`}>
                             {n.count}
                           </span>
+                          </a>
                           {!isDismissed(n) && (
                             <button
                               type="button"
@@ -267,7 +276,7 @@ const DashboardLayout = ({ children }) => {
                               <X className="h-3.5 w-3.5" />
                             </button>
                           )}
-                        </a>
+                        </div>
                       ))
                     )}
                   </div>
@@ -305,6 +314,8 @@ const DashboardLayout = ({ children }) => {
                 onClick={() => setUserMenuOpen(!userMenuOpen)}
                 className="flex items-center gap-2 p-1.5 hover:bg-accent rounded-md transition-colors"
                 data-testid="user-menu-btn"
+                aria-label="User menu"
+                aria-expanded={userMenuOpen}
               >
                 <div className="h-7 w-7 rounded-full bg-primary flex items-center justify-center">
                   <span className="text-[11px] font-semibold text-white">{initials}</span>

@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useSubmitGuard } from '../lib/useSubmitGuard';
 import axios from 'axios';
 import { useAuth } from '../contexts/AuthContext';
 import DashboardLayout from '../components/DashboardLayout';
@@ -13,12 +14,15 @@ import { Switch } from '../components/ui/switch';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table';
 import { GitBranch, Plus, CheckCircle2, UserCheck, UserCog } from 'lucide-react';
 import { toast } from 'sonner';
+import { formatMoney } from '../lib/formatMoney';
+import { useTenant } from '../contexts/TenantContext';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
 
 const ApprovalWorkflows = () => {
   const { user } = useAuth();
+  const { tenantBranding } = useTenant();
   const [workflows, setWorkflows] = useState([]);
   const [groups, setGroups] = useState([]);
   const [tenants, setTenants] = useState([]);
@@ -62,7 +66,7 @@ const ApprovalWorkflows = () => {
     }
   };
 
-  const handleCreate = async (e) => {
+  const [handleCreate, handleCreateBusy] = useSubmitGuard(async (e) => {
     e.preventDefault();
     try {
       const payload = {
@@ -85,12 +89,12 @@ const ApprovalWorkflows = () => {
     } catch (error) {
       toast.error('Failed to create workflow');
     }
-  };
+  });
 
   return (
     <DashboardLayout>
       <div className="p-6 md:p-8 max-w-7xl mx-auto animate-fade-in" data-testid="workflows-page">
-        <div className="mb-8 flex items-center justify-between">
+        <div className="mb-8 flex flex-wrap items-center justify-between gap-4">
           <div>
             <h1 className="text-2xl md:text-3xl font-bold font-heading tracking-tight mb-1">
               Approval Workflows
@@ -212,7 +216,7 @@ const ApprovalWorkflows = () => {
                             <Badge variant="outline">No</Badge>
                           )}
                         </TableCell>
-                        <TableCell className="font-mono">${workflow.min_value_threshold}</TableCell>
+                        <TableCell className="font-mono">{formatMoney(workflow.min_value_threshold || 0, tenantBranding?.currency)}</TableCell>
                         <TableCell>
                           {groups.find(g => g.id === workflow.checker_group_id)?.name || '-'}
                         </TableCell>
@@ -237,7 +241,7 @@ const ApprovalWorkflows = () => {
             <DialogDescription>Configure a new maker-checker-approver workflow</DialogDescription>
           </DialogHeader>
           <form onSubmit={handleCreate} className="space-y-4">
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <Label htmlFor="entity_type">Entity Type</Label>
                 <Select value={formData.entity_type} onValueChange={(val) => setFormData({ ...formData, entity_type: val })}>
@@ -268,13 +272,13 @@ const ApprovalWorkflows = () => {
             </div>
             
             <div>
-              <Label htmlFor="min_value">Minimum Value Threshold ($)</Label>
+              <Label htmlFor="min_value">Minimum Value Threshold ({tenantBranding?.currency || 'INR'})</Label>
               <Input
                 id="min_value"
                 type="number"
                 step="0.01"
                 value={formData.min_value_threshold}
-                onChange={(e) => setFormData({ ...formData, min_value_threshold: parseFloat(e.target.value) })}
+                onChange={(e) => setFormData({ ...formData, min_value_threshold: parseFloat(e.target.value) || 0 })}
                 data-testid="workflow-min-value-input"
               />
               <p className="text-xs text-muted-foreground mt-1">Workflow applies to transactions above this value</p>
@@ -340,7 +344,7 @@ const ApprovalWorkflows = () => {
 
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setDialogOpen(false)}>Cancel</Button>
-              <Button type="submit" data-testid="submit-workflow-btn">Create Workflow</Button>
+              <Button disabled={handleCreateBusy} type="submit" data-testid="submit-workflow-btn">Create Workflow</Button>
             </DialogFooter>
           </form>
         </DialogContent>

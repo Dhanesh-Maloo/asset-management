@@ -79,8 +79,8 @@ const MasterQRs = () => {
             {filtered.map((item) => (
               <Card key={item.id} className="hover:shadow-md transition-shadow" data-testid="master-qr-card">
                 <CardContent className="p-4 flex gap-4">
-                  <button onClick={() => navigate(`/master-qr/${item.id}`)} className="p-2 bg-white border rounded-lg shrink-0 self-start">
-                    <QRCodeSVG value={masterQrUrl(item.id)} size={88} level="M" />
+                  <button onClick={() => navigate(`/master-qr/${item.id}`)} aria-label={`Open ${item.name}`} className="qr-surface p-2 bg-white border rounded-lg shrink-0 self-start">
+                    <QRCodeSVG value={masterQrUrl(item.id)} size={88} level="M" includeMargin />
                   </button>
                   <div className="min-w-0 flex-1">
                     <button onClick={() => navigate(`/master-qr/${item.id}`)} className="font-semibold text-sm text-left hover:underline truncate block max-w-full">

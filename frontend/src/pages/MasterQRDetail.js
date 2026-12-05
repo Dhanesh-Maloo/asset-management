@@ -54,6 +54,7 @@ const MasterQRDetail = () => {
   };
 
   const togglePublic = async () => {
+    if (!master.is_public && !window.confirm('Make this QR public? Anyone with the link or a scan of the code will be able to see its assets without logging in.')) return;
     try {
       await axios.put(`${API}/master-qrs/${masterId}`, { is_public: !master.is_public });
       toast.success(master.is_public ? 'Now login-only' : 'Now public');
@@ -65,6 +66,7 @@ const MasterQRDetail = () => {
 
   const removeAsset = async (asset) => {
     if (master.assets.length <= 1) { toast.error('A master QR needs at least one asset. Delete the QR instead.'); return; }
+    if (!window.confirm(`Remove ${asset.asset_tag} from this master QR?`)) return;
     try {
       await axios.put(`${API}/master-qrs/${masterId}`, { asset_ids: master.assets.filter((a) => a.id !== asset.id).map((a) => a.id) });
       toast.success(`${asset.asset_tag} removed from this QR`);
@@ -100,7 +102,7 @@ const MasterQRDetail = () => {
 
         <Card>
           <CardContent className="p-6 flex flex-col sm:flex-row gap-6 items-center sm:items-start">
-            <div className="p-4 bg-white border-2 border-slate-200 rounded-2xl shrink-0">
+            <div className="qr-surface p-4 bg-white border-2 border-slate-200 rounded-2xl shrink-0">
               <QRCodeSVG value={masterQrUrl(master.id)} size={160} level="H" includeMargin />
             </div>
             <div className="flex-1 min-w-0 w-full">
@@ -118,7 +120,7 @@ const MasterQRDetail = () => {
                   <h1 className="text-2xl font-bold">{master.name}</h1>
                   {master.location && <p className="text-slate-500 mt-1 flex items-center gap-1"><MapPin className="h-4 w-4" />{master.location}</p>}
                   <p className="text-sm text-slate-500 mt-1">{master.asset_count} assets · created {new Date(master.created_at).toLocaleDateString()}</p>
-                  <div className="flex gap-2 mt-4">
+                  <div className="flex flex-wrap gap-2 mt-4">
                     <Button onClick={() => printMasterQr(master)}><Printer className="h-4 w-4 mr-2" />Print Label</Button>
                     {canManage && (
                       <Button variant="outline" onClick={togglePublic} title="Toggle whether anyone can view this without logging in">
@@ -157,7 +159,7 @@ const MasterQRDetail = () => {
                     <TableCell>{a.location || '-'}</TableCell>
                     {canManage && (
                       <TableCell onClick={(e) => e.stopPropagation()}>
-                        <button onClick={() => removeAsset(a)} title="Remove from this QR" className="p-1 text-muted-foreground hover:text-destructive">
+                        <button onClick={() => removeAsset(a)} title="Remove from this QR" aria-label={`Remove ${a.asset_tag} from this QR`} className="p-1 text-muted-foreground hover:text-destructive">
                           <X className="h-4 w-4" />
                         </button>
                       </TableCell>

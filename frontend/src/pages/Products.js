@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useSubmitGuard } from '../lib/useSubmitGuard';
 import axios from 'axios';
 import { cachedGet, cache } from '../lib/cache';
 import { useAuth } from '../contexts/AuthContext';
@@ -104,7 +105,7 @@ const Products = () => {
     fetchTrash();
   };
 
-  const handleRestoreProduct = async (item) => {
+  const [handleRestoreProduct, handleRestoreProductBusy] = useSubmitGuard(async (item) => {
     setTrashBusy(true);
     try {
       await axios.post(`${API}/product-trash/${item.id}/restore`);
@@ -115,9 +116,9 @@ const Products = () => {
     } finally {
       setTrashBusy(false);
     }
-  };
+  });
 
-  const handleBackupNow = async () => {
+  const [handleBackupNow, handleBackupNowBusy] = useSubmitGuard(async () => {
     setTrashBusy(true);
     try {
       const res = await axios.post(`${API}/backups/products`);
@@ -128,7 +129,7 @@ const Products = () => {
     } finally {
       setTrashBusy(false);
     }
-  };
+  });
 
   const handleDownloadBackup = async (snap) => {
     try {
@@ -144,7 +145,7 @@ const Products = () => {
     }
   };
 
-  const handleRestoreMissing = async (snap) => {
+  const [handleRestoreMissing, handleRestoreMissingBusy] = useSubmitGuard(async (snap) => {
     if (!window.confirm('Re-add any products/categories from this backup that no longer exist? Nothing existing is changed or removed.')) return;
     setTrashBusy(true);
     try {
@@ -156,9 +157,9 @@ const Products = () => {
     } finally {
       setTrashBusy(false);
     }
-  };
+  });
 
-  const handleMergeCategory = async () => {
+  const [handleMergeCategory, handleMergeCategoryBusy] = useSubmitGuard(async () => {
     if (!mergingCategory?.targetId) return;
     const target = categoryList.find(c => c.id === mergingCategory.targetId);
     if (!window.confirm(`Move all "${mergingCategory.name}" products into "${target?.name}" and remove "${mergingCategory.name}"?`)) return;
@@ -174,14 +175,14 @@ const Products = () => {
     } finally {
       setCategoryBusy(false);
     }
-  };
+  });
 
   const categoryError = (error, fallback) => {
     const detail = error.response?.data?.detail;
     toast.error(typeof detail === 'string' ? detail : fallback);
   };
 
-  const handleAddCategory = async (e) => {
+  const [handleAddCategory, handleAddCategoryBusy] = useSubmitGuard(async (e) => {
     e.preventDefault();
     if (!newCategoryName.trim()) return;
     setCategoryBusy(true);
@@ -195,9 +196,9 @@ const Products = () => {
     } finally {
       setCategoryBusy(false);
     }
-  };
+  });
 
-  const handleRenameCategory = async () => {
+  const [handleRenameCategory, handleRenameCategoryBusy] = useSubmitGuard(async () => {
     if (!renamingCategory?.name.trim()) return;
     setCategoryBusy(true);
     try {
@@ -210,9 +211,9 @@ const Products = () => {
     } finally {
       setCategoryBusy(false);
     }
-  };
+  });
 
-  const handleDeleteCategory = async (cat) => {
+  const [handleDeleteCategory, handleDeleteCategoryBusy] = useSubmitGuard(async (cat) => {
     if (!window.confirm(`Delete category "${cat.name}"?`)) return;
     setCategoryBusy(true);
     try {
@@ -225,7 +226,7 @@ const Products = () => {
     } finally {
       setCategoryBusy(false);
     }
-  };
+  });
 
   const fetchCategories = async () => {
     try {
@@ -305,7 +306,7 @@ const Products = () => {
     setOrderDialogOpen(true);
   };
 
-  const handleOrder = async () => {
+  const [handleOrder, handleOrderBusy] = useSubmitGuard(async () => {
     if (!selectedProduct) return;
     if (orderQuantity < 1 || orderQuantity > selectedProduct.stock) {
       toast.error(`Quantity must be between 1 and ${selectedProduct.stock}`);
@@ -323,14 +324,14 @@ const Products = () => {
     } catch (error) {
       toast.error(error.response?.data?.detail || 'Failed to place order');
     }
-  };
+  });
 
-  const handleCreateProduct = async (e) => {
+  const [handleCreateProduct, handleCreateProductBusy] = useSubmitGuard(async (e) => {
     e.preventDefault();
-    const price = parseFloat(formData.price);
+    const price = parseFloat(formData.price) || 0;
     const stock = parseInt(formData.stock);
-    if (!price || price <= 0) {
-      toast.error('Price must be greater than 0');
+    if (price < 0) {
+      toast.error('Price cannot be negative');
       return;
     }
     if (isNaN(stock) || stock < 0) {
@@ -358,7 +359,7 @@ const Products = () => {
     } finally {
       setSaving(false);
     }
-  };
+  });
 
   const openAddDialog = () => {
     setEditingId(null);
@@ -415,7 +416,7 @@ const Products = () => {
     }
   };
 
-  const handleBulkImport = async () => {
+  const [handleBulkImport, handleBulkImportBusy] = useSubmitGuard(async () => {
     if (!importFile) {
       toast.error('Please select a file');
       return;
@@ -440,9 +441,9 @@ const Products = () => {
     } finally {
       setImporting(false);
     }
-  };
+  });
 
-  const handleDeleteProduct = async () => {
+  const [handleDeleteProduct, handleDeleteProductBusy] = useSubmitGuard(async () => {
     try {
       await axios.delete(`${API}/products/${productToDelete.id}`);
       toast.success('Product deleted successfully');
@@ -452,7 +453,7 @@ const Products = () => {
     } catch (error) {
       toast.error(error.response?.data?.detail || 'Failed to delete product');
     }
-  };
+  });
 
   const getCurrencySymbol = (currency) => {
     const symbols = { USD: '$', INR: '\u20B9', AED: 'AED ', SAR: 'SAR ', EUR: '\u20AC', GBP: '\u00A3' };
@@ -476,7 +477,7 @@ const Products = () => {
     <DashboardLayout>
       <div className="p-6 md:p-8 max-w-7xl mx-auto animate-fade-in" data-testid="products-page">
         {/* Header */}
-        <div className="mb-8 flex items-center justify-between">
+        <div className="mb-8 flex flex-wrap items-center justify-between gap-4">
           <div>
             <h1 className="text-2xl md:text-3xl font-bold font-heading tracking-tight mb-1">Product Catalog</h1>
             <p className="text-sm text-muted-foreground">Browse and order IT equipment and assets</p>
@@ -680,7 +681,7 @@ const Products = () => {
           )}
           <DialogFooter>
             <Button variant="outline" onClick={() => setOrderDialogOpen(false)}>Cancel</Button>
-            <Button onClick={handleOrder} data-testid="confirm-order-btn">
+            <Button disabled={handleOrderBusy} onClick={handleOrder} data-testid="confirm-order-btn">
               <ShoppingCart className="h-4 w-4 mr-2" />
               Place Order
             </Button>
@@ -705,7 +706,7 @@ const Products = () => {
                     {item.category}{item.deleted_at ? ` · deleted ${new Date(item.deleted_at).toLocaleDateString()}` : ''}
                   </p>
                 </div>
-                <Button size="sm" variant="outline" disabled={trashBusy} onClick={() => handleRestoreProduct(item)}>
+                <Button size="sm" variant="outline" disabled={(trashBusy) || handleRestoreProductBusy} onClick={() => handleRestoreProduct(item)}>
                   <ArchiveRestore className="h-4 w-4 mr-1" />Restore
                 </Button>
               </div>
@@ -719,7 +720,7 @@ const Products = () => {
                   <h3 className="font-semibold">Backups</h3>
                   <p className="text-xs text-muted-foreground">A snapshot is taken automatically every 24 hours (last 7 kept).</p>
                 </div>
-                <Button size="sm" disabled={trashBusy} onClick={handleBackupNow} data-testid="backup-now-btn">
+                <Button size="sm" disabled={(trashBusy) || handleBackupNowBusy} onClick={handleBackupNow} data-testid="backup-now-btn">
                   <DatabaseBackup className="h-4 w-4 mr-1" />Back up now
                 </Button>
               </div>
@@ -732,7 +733,7 @@ const Products = () => {
                       <span className="text-xs text-muted-foreground"> · {snap.product_count} products · {snap.reason}</span>
                     </div>
                     <Button size="sm" variant="ghost" onClick={() => handleDownloadBackup(snap)} aria-label="Download backup"><Download className="h-4 w-4" /></Button>
-                    <Button size="sm" variant="outline" disabled={trashBusy} onClick={() => handleRestoreMissing(snap)}>Restore missing</Button>
+                    <Button size="sm" variant="outline" disabled={(trashBusy) || handleRestoreMissingBusy} onClick={() => handleRestoreMissing(snap)}>Restore missing</Button>
                   </div>
                 ))}
               </div>
@@ -750,7 +751,7 @@ const Products = () => {
           </DialogHeader>
           <form onSubmit={handleAddCategory} className="flex gap-2">
             <Input value={newCategoryName} onChange={(e) => setNewCategoryName(e.target.value)} placeholder="New category name" maxLength={100} data-testid="new-category-input" />
-            <Button type="submit" disabled={categoryBusy || !newCategoryName.trim()} data-testid="add-category-btn">
+            <Button type="submit" disabled={(categoryBusy || !newCategoryName.trim()) || handleAddCategoryBusy} data-testid="add-category-btn">
               <Plus className="h-4 w-4 mr-1" />Add
             </Button>
           </form>
@@ -770,7 +771,7 @@ const Products = () => {
                       <option value="">Choose category...</option>
                       {categoryList.filter(c => c.id !== cat.id).map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
                     </select>
-                    <Button size="icon" variant="ghost" disabled={categoryBusy || !mergingCategory.targetId} onClick={handleMergeCategory} aria-label="Confirm merge"><Check className="h-4 w-4" /></Button>
+                    <Button size="icon" variant="ghost" disabled={(categoryBusy || !mergingCategory.targetId) || handleMergeCategoryBusy} onClick={handleMergeCategory} aria-label="Confirm merge"><Check className="h-4 w-4" /></Button>
                     <Button size="icon" variant="ghost" onClick={() => setMergingCategory(null)} aria-label="Cancel merge"><X className="h-4 w-4" /></Button>
                   </>
                 ) : renamingCategory?.id === cat.id ? (
@@ -783,7 +784,7 @@ const Products = () => {
                       maxLength={100}
                       className="h-8"
                     />
-                    <Button size="icon" variant="ghost" disabled={categoryBusy} onClick={handleRenameCategory} aria-label="Save"><Check className="h-4 w-4" /></Button>
+                    <Button size="icon" variant="ghost" disabled={(categoryBusy) || handleRenameCategoryBusy} onClick={handleRenameCategory} aria-label="Save"><Check className="h-4 w-4" /></Button>
                     <Button size="icon" variant="ghost" onClick={() => setRenamingCategory(null)} aria-label="Cancel"><X className="h-4 w-4" /></Button>
                   </>
                 ) : (
@@ -792,7 +793,7 @@ const Products = () => {
                     <Badge variant="outline" className="text-xs">{cat.product_count ?? 0} product{cat.product_count === 1 ? '' : 's'}</Badge>
                     <Button size="icon" variant="ghost" onClick={() => setRenamingCategory({ id: cat.id, name: cat.name })} aria-label={`Rename ${cat.name}`}><Pencil className="h-4 w-4" /></Button>
                     <Button size="icon" variant="ghost" disabled={categoryList.length < 2} onClick={() => setMergingCategory({ id: cat.id, name: cat.name, targetId: '' })} aria-label={`Merge ${cat.name}`} title="Merge into another category"><Merge className="h-4 w-4" /></Button>
-                    <Button size="icon" variant="ghost" disabled={categoryBusy || (cat.product_count ?? 0) > 0} title={(cat.product_count ?? 0) > 0 ? 'Has products' : 'Delete'} onClick={() => handleDeleteCategory(cat)} aria-label={`Delete ${cat.name}`}><Trash2 className="h-4 w-4" /></Button>
+                    <Button size="icon" variant="ghost" disabled={(categoryBusy || (cat.product_count ?? 0) > 0) || handleDeleteCategoryBusy} title={(cat.product_count ?? 0) > 0 ? 'Has products' : 'Delete'} onClick={() => handleDeleteCategory(cat)} aria-label={`Delete ${cat.name}`}><Trash2 className="h-4 w-4" /></Button>
                   </>
                 )}
               </div>
@@ -809,7 +810,7 @@ const Products = () => {
             <DialogDescription>{editingId ? 'Update this product in the catalog' : 'Add a new product to the catalog'}</DialogDescription>
           </DialogHeader>
           <form onSubmit={handleCreateProduct} className="space-y-4">
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <Label htmlFor="name">Product Name *</Label>
                 <Input id="name" value={formData.name} onChange={(e) => setFormData({ ...formData, name: e.target.value })} placeholder="Dell Latitude 5420" required maxLength={200} data-testid="product-name-input" />
@@ -846,11 +847,11 @@ const Products = () => {
               <Label htmlFor="description">Description *</Label>
               <Textarea id="description" value={formData.description} onChange={(e) => setFormData({ ...formData, description: e.target.value })} placeholder="14-inch business laptop..." rows={3} required data-testid="product-description-input" />
             </div>
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <Label htmlFor="price">Price ({tenantCurrency}) *</Label>
-                <Input id="price" type="number" step="0.01" min="0.01" value={formData.price || ''} onChange={(e) => setFormData({ ...formData, price: parseFloat(e.target.value) || 0 })} placeholder="1299.99" required data-testid="product-price-input" />
-                <p className="text-xs text-muted-foreground mt-1">Must be greater than {getCurrencySymbol(tenantCurrency)}0</p>
+                <Label htmlFor="price">Price ({tenantCurrency})</Label>
+                <Input id="price" type="number" step="0.01" min="0" value={formData.price || ''} onChange={(e) => setFormData({ ...formData, price: parseFloat(e.target.value) || 0 })} placeholder="1299.99" data-testid="product-price-input" />
+                <p className="text-xs text-muted-foreground mt-1">Optional — leave blank if the price is not known</p>
               </div>
               <div>
                 <Label htmlFor="stock">Stock Quantity *</Label>
@@ -887,7 +888,7 @@ const Products = () => {
             </div>
             <DialogFooter>
               <Button type="button" variant="outline" onClick={closeProductDialog}>Cancel</Button>
-              <Button type="submit" disabled={saving || uploading} data-testid="submit-product-btn">{saving ? 'Saving...' : editingId ? 'Save Changes' : 'Add Product'}</Button>
+              <Button type="submit" disabled={(saving || uploading) || handleCreateProductBusy} data-testid="submit-product-btn">{saving ? 'Saving...' : editingId ? 'Save Changes' : 'Add Product'}</Button>
             </DialogFooter>
           </form>
         </DialogContent>
@@ -904,7 +905,7 @@ const Products = () => {
           </DialogHeader>
           <DialogFooter>
             <Button variant="outline" onClick={() => setDeleteDialogOpen(false)}>Cancel</Button>
-            <Button variant="destructive" onClick={handleDeleteProduct}>Delete</Button>
+            <Button disabled={handleDeleteProductBusy} variant="destructive" onClick={handleDeleteProduct}>Delete</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -940,16 +941,16 @@ const Products = () => {
             <div className="bg-muted/50 rounded-lg p-4 text-sm">
               <p className="font-semibold mb-2">Required columns:</p>
               <code className="text-xs bg-white px-2 py-1 rounded border block">
-                name, category, description, price, stock
+                name, category
               </code>
               <p className="text-muted-foreground mt-2 text-xs">
-                Optional: image_url. Price must be &gt; 0. First row must be column headers.
+                Optional: description, price, stock, image_url. First row must be column headers.
               </p>
             </div>
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => { setImportDialogOpen(false); setImportFile(null); }}>Cancel</Button>
-            <Button onClick={handleBulkImport} disabled={!importFile || importing} data-testid="confirm-import-btn">
+            <Button onClick={handleBulkImport} disabled={(!importFile || importing) || handleBulkImportBusy} data-testid="confirm-import-btn">
               <Upload className="h-4 w-4 mr-2" />
               {importing ? 'Importing...' : 'Import Products'}
             </Button>

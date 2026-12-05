@@ -699,3 +699,15 @@ select.auth3d-input { appearance: none; cursor: pointer; }
   box-shadow: 0 4px 16px rgba(99,102,241,.45), inset 0 2px 4px rgba(0,0,0,.2);
 }
 .auth3d-btn:disabled { opacity:.45; cursor:not-allowed; }
+
+/* Visible keyboard focus on login/signup fields (their inline styles remove the default outline) */
+.auth-field:focus-visible {
+  outline: 2px solid hsl(var(--primary)) !important;
+  outline-offset: 1px;
+}
+
+/* QR codes must stay on a white background, also in dark mode, or they will not scan */
+.qr-surface,
+.dark .qr-surface {
+  background: #ffffff !important;
+}

@@ -4,6 +4,9 @@ import { useAuth } from '../contexts/AuthContext';
 import DashboardLayout from '../components/DashboardLayout';
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card';
 import { toast } from 'sonner';
+import { useTenant } from '../contexts/TenantContext';
+import { formatMoney } from '../lib/formatMoney';
+import { useSubmitGuard } from '../lib/useSubmitGuard';
 import { Plus, Pencil, Trash2, Key, X, AlertTriangle, Sparkles } from 'lucide-react';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
@@ -19,25 +22,34 @@ const LICENSE_TYPES = ['perpetual', 'subscription', 'trial', 'oem', 'open_source
 
 const Licenses = () => {
   const { user } = useAuth();
+  const { currency } = useTenant();
   const [licenses, setLicenses] = useState([]);
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
   const [editId, setEditId] = useState(null);
   const [form, setForm] = useState(emptyForm);
-  const [saving, setSaving] = useState(false);
+  const [tenants, setTenants] = useState([]);
+  const [loadError, setLoadError] = useState(false);
   const [search, setSearch] = useState('');
   const [deleteId, setDeleteId] = useState(null);
   const [seedingDemo, setSeedingDemo] = useState(false);
 
   const canEdit = ['super_admin', 'tenant_admin', 'asset_manager'].includes(user?.role);
 
-  useEffect(() => { fetchLicenses(); }, []);
+  useEffect(() => {
+    fetchLicenses();
+    if (user?.role === 'super_admin') {
+      axios.get(`${API}/tenants`).then(r => setTenants(r.data)).catch(() => {});
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const fetchLicenses = async () => {
     try {
       const res = await axios.get(`${API}/licenses`);
       setLicenses(res.data);
-    } catch { toast.error('Failed to load licenses'); }
+      setLoadError(false);
+    } catch { setLoadError(true); toast.error('Failed to load licenses'); }
     finally { setLoading(false); }
   };
 
@@ -59,15 +71,14 @@ const Licenses = () => {
     setShowForm(true);
   };
 
-  const saveLicense = async (e) => {
-    e.preventDefault();
+  const [saveLicense, saving] = useSubmitGuard(async (e) => {
     if (!form.name.trim()) { toast.error('Name is required'); return; }
-    setSaving(true);
+    if (!editId && user?.role === 'super_admin' && !form.tenant_id) { toast.error('Please choose a company'); return; }
     try {
       const payload = {
         ...form,
-        seats_total: parseInt(form.seats_total),
-        seats_used: parseInt(form.seats_used),
+        seats_total: parseInt(form.seats_total) || 1,
+        seats_used: parseInt(form.seats_used) || 0,
         cost: parseFloat(form.cost) || 0,
         purchase_date: form.purchase_date || null,
         expiry_date: form.expiry_date || null,
@@ -82,8 +93,7 @@ const Licenses = () => {
       setShowForm(false);
       fetchLicenses();
     } catch (e) { toast.error(e.response?.data?.detail || 'Save failed'); }
-    finally { setSaving(false); }
-  };
+  });
 
   const confirmDelete = async () => {
     try {
@@ -140,18 +150,20 @@ const Licenses = () => {
   return (
     <DashboardLayout>
       <div className="p-6 md:p-10 max-w-6xl mx-auto">
-        <div className="flex items-center justify-between mb-6">
+        <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
           <div>
             <h1 className="text-2xl md:text-3xl font-bold font-heading tracking-tight">Software Licenses</h1>
             <p className="text-slate-500 mt-1">Track software licenses, seats, and expiry dates</p>
           </div>
           {canEdit && (
             <div className="flex gap-2">
+              {user?.role !== 'super_admin' && (
               <button onClick={loadDemoData} disabled={seedingDemo}
                 className="flex items-center gap-2 px-4 py-2 bg-amber-700 text-white rounded-lg hover:bg-amber-800 transition-colors disabled:opacity-50 text-sm">
                 <Sparkles className="h-4 w-4" />
                 {seedingDemo ? 'Loading...' : 'Load Demo Data'}
               </button>
+              )}
               <button onClick={openCreate}
                 className="flex items-center gap-2 px-4 py-2 bg-primary text-white rounded-lg hover:bg-primary/90 transition-colors">
                 <Plus className="h-4 w-4" /> Add License
@@ -193,6 +205,11 @@ const Licenses = () => {
         {/* Table */}
         {loading ? (
           <div className="space-y-3">{[...Array(4)].map((_, i) => <div key={i} className="h-16 shimmer rounded-md"></div>)}</div>
+        ) : loadError ? (
+          <Card><CardContent className="py-16 text-center">
+            <p className="text-slate-500 mb-3">Couldn't load licenses.</p>
+            <button onClick={fetchLicenses} className="text-primary hover:underline text-sm">Retry</button>
+          </CardContent></Card>
         ) : filtered.length === 0 ? (
           <Card><CardContent className="py-16 text-center">
             <Key className="h-12 w-12 mx-auto text-slate-300 mb-3" />
@@ -249,12 +266,12 @@ const Licenses = () => {
                           </div>
                         ) : <span className="text-slate-400">Never</span>}
                       </td>
-                      <td className="px-4 py-3 text-slate-600">{lic.cost > 0 ? `₹${lic.cost.toLocaleString()}` : '—'}</td>
+                      <td className="px-4 py-3 text-slate-600">{lic.cost > 0 ? formatMoney(lic.cost, currency) : '—'}</td>
                       <td className="px-4 py-3">
                         {canEdit && (
                           <div className="flex gap-1">
-                            <button onClick={() => openEdit(lic)} className="p-1.5 hover:bg-muted rounded text-slate-400 hover:text-slate-700"><Pencil className="h-3.5 w-3.5" /></button>
-                            <button onClick={() => setDeleteId(lic.id)} className="p-1.5 hover:bg-destructive/10 rounded-md text-muted-foreground hover:text-destructive"><Trash2 className="h-3.5 w-3.5" /></button>
+                            <button aria-label="Edit license" onClick={() => openEdit(lic)} className="p-1.5 hover:bg-muted rounded text-slate-400 hover:text-slate-700"><Pencil className="h-3.5 w-3.5" /></button>
+                            <button aria-label="Delete license" onClick={() => setDeleteId(lic.id)} className="p-1.5 hover:bg-destructive/10 rounded-md text-muted-foreground hover:text-destructive"><Trash2 className="h-3.5 w-3.5" /></button>
                           </div>
                         )}
                       </td>
@@ -272,11 +289,21 @@ const Licenses = () => {
             <div className="bg-white rounded-xl shadow-xl w-full max-w-lg max-h-[90vh] overflow-y-auto">
               <div className="flex items-center justify-between p-5 border-b sticky top-0 bg-white">
                 <h2 className="font-semibold text-lg">{editId ? 'Edit License' : 'Add License'}</h2>
-                <button onClick={() => setShowForm(false)}><X className="h-5 w-5 text-slate-400" /></button>
+                <button aria-label="Close" onClick={() => setShowForm(false)}><X className="h-5 w-5 text-slate-400" /></button>
               </div>
               <form onSubmit={saveLicense} className="p-5 space-y-4">
-                <div className="grid grid-cols-2 gap-4">
-                  <div className="col-span-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  {user?.role === 'super_admin' && !editId && (
+                    <div className="sm:col-span-2">
+                      <label htmlFor="company" className="block text-sm font-medium text-slate-700 mb-1">Company *</label>
+                      <select id="company" required value={form.tenant_id} onChange={e => setForm({ ...form, tenant_id: e.target.value })}
+                        className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/40">
+                        <option value="">Select company</option>
+                        {tenants.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
+                      </select>
+                    </div>
+                  )}
+                  <div className="sm:col-span-2">
                     <label className="block text-sm font-medium text-slate-700 mb-1">Software Name *</label>
                     <input value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} required
                       className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/40" placeholder="e.g. Microsoft Office 365" />
@@ -314,16 +341,16 @@ const Licenses = () => {
                       className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/40" />
                   </div>
                   <div>
-                    <label className="block text-sm font-medium text-slate-700 mb-1">Cost (₹)</label>
+                    <label className="block text-sm font-medium text-slate-700 mb-1">Cost ({currency})</label>
                     <input type="number" min="0" step="0.01" value={form.cost} onChange={e => setForm({ ...form, cost: e.target.value })}
                       className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/40" />
                   </div>
-                  <div className="col-span-2">
+                  <div className="sm:col-span-2">
                     <label className="block text-sm font-medium text-slate-700 mb-1">License Key</label>
                     <input value={form.license_key} onChange={e => setForm({ ...form, license_key: e.target.value })}
                       className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-primary/40" placeholder="XXXX-XXXX-XXXX-XXXX" />
                   </div>
-                  <div className="col-span-2">
+                  <div className="sm:col-span-2">
                     <label className="block text-sm font-medium text-slate-700 mb-1">Notes</label>
                     <textarea value={form.notes} onChange={e => setForm({ ...form, notes: e.target.value })} rows={2}
                       className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/40"></textarea>

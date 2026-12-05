@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useSubmitGuard } from '../lib/useSubmitGuard';
 import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import { toast } from 'sonner';
@@ -54,8 +55,7 @@ const Signup = () => {
 
   const set = (key) => (e) => setFormData({ ...formData, [key]: e.target.value });
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
+  const [handleSubmit] = useSubmitGuard(async (e) => {
     setLoading(true);
     try {
       await axios.post(`${API}/auth/signup`, null, {
@@ -79,10 +79,9 @@ const Signup = () => {
         ? detail
         : 'Signup failed. Please try again.';
       toast.error(msg);
-    } finally {
       setLoading(false);
     }
-  };
+  });
 
   return (
     <div style={{ display: 'flex', minHeight: '100vh', fontFamily: 'Inter, system-ui, sans-serif' }}>
@@ -116,7 +115,7 @@ const Signup = () => {
         {/* Logo */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '12px', position: 'relative', zIndex: 1 }}>
           <div style={{
-            width: '42px', height: '42px', background: '#2563eb',
+            width: '42px', height: '42px', background: 'hsl(var(--primary))',
             borderRadius: '10px', display: 'flex', alignItems: 'center', justifyContent: 'center',
             boxShadow: '0 4px 14px rgba(37,99,235,0.4)',
           }}>
@@ -187,7 +186,7 @@ const Signup = () => {
 
           {/* Mobile logo */}
           <div className="flex lg:hidden" style={{ alignItems: 'center', gap: '10px', marginBottom: '32px' }}>
-            <div style={{ width: '36px', height: '36px', background: '#2563eb', borderRadius: '8px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+            <div style={{ width: '36px', height: '36px', background: 'hsl(var(--primary))', borderRadius: '8px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
               <Boxes size={18} color="white" />
             </div>
             <span style={{ fontWeight: 700, fontSize: '15px', color: '#111827' }}>Ownix</span>
@@ -204,13 +203,13 @@ const Signup = () => {
           <form onSubmit={handleSubmit}>
 
             {/* Row 1 — Company + Domain */}
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px', marginBottom: '16px' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '16px', marginBottom: '16px' }}>
               <div>
                 <label style={labelStyle}>Company Name</label>
                 <input
-                  id="company_name" className="auth-input" placeholder="Acme Corporation"
+                  id="company_name" placeholder="Acme Corporation"
                   value={formData.company_name} onChange={set('company_name')}
-                  required data-testid="signup-company-name" style={inputStyle}
+                  required data-testid="signup-company-name" className="auth-field" style={inputStyle}
                 />
               </div>
               <div>
@@ -218,13 +217,13 @@ const Signup = () => {
                 <input
                   id="domain" placeholder="acme.com"
                   value={formData.domain} onChange={set('domain')}
-                  required data-testid="signup-domain" style={inputStyle}
+                  required data-testid="signup-domain" className="auth-field" style={inputStyle}
                 />
               </div>
             </div>
 
             {/* Row 2 — Subdomain + Currency */}
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px', marginBottom: '16px' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '16px', marginBottom: '16px' }}>
               <div>
                 <label style={labelStyle}>
                   Subdomain{' '}
@@ -234,7 +233,7 @@ const Signup = () => {
                   id="subdomain" placeholder="acme"
                   value={formData.subdomain}
                   onChange={(e) => setFormData({ ...formData, subdomain: e.target.value.toLowerCase() })}
-                  data-testid="signup-subdomain" style={inputStyle}
+                  data-testid="signup-subdomain" className="auth-field" style={inputStyle}
                 />
               </div>
               <div>
@@ -252,13 +251,13 @@ const Signup = () => {
             </div>
 
             {/* Row 3 — Name + Email */}
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px', marginBottom: '16px' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '16px', marginBottom: '16px' }}>
               <div>
                 <label style={labelStyle}>Your Name</label>
                 <input
                   id="admin_name" placeholder="John Doe"
                   value={formData.admin_name} onChange={set('admin_name')}
-                  required data-testid="signup-admin-name" style={inputStyle}
+                  required data-testid="signup-admin-name" className="auth-field" style={inputStyle}
                 />
               </div>
               <div>
@@ -266,7 +265,7 @@ const Signup = () => {
                 <input
                   id="admin_email" type="email" placeholder="john@acme.com"
                   value={formData.admin_email} onChange={set('admin_email')}
-                  required data-testid="signup-admin-email" style={inputStyle}
+                  required data-testid="signup-admin-email" className="auth-field" style={inputStyle}
                 />
               </div>
             </div>
@@ -278,7 +277,7 @@ const Signup = () => {
                 <input
                   id="admin_password" type={showPassword ? 'text' : 'password'} placeholder="At least 12 characters"
                   value={formData.admin_password} onChange={set('admin_password')}
-                  required minLength={12} pattern="(?=.*[a-z])(?=.*[A-Z])(?=.*[0-9]).{12,}" title="At least 12 characters with upper case, lower case and a number" data-testid="signup-admin-password" style={{ ...inputStyle, paddingRight: '42px' }}
+                  required minLength={12} pattern="(?=.*[a-z])(?=.*[A-Z])(?=.*[0-9]).{12,}" title="At least 12 characters with upper case, lower case and a number" data-testid="signup-admin-password" className="auth-field" style={{ ...inputStyle, paddingRight: '42px' }}
                 />
                 <button
                   type="button"
@@ -297,7 +296,7 @@ const Signup = () => {
               data-testid="signup-submit-btn"
               style={{
                 width: '100%', padding: '11px',
-                background: loading ? '#93c5fd' : '#2563eb',
+                background: loading ? '#93c5fd' : 'hsl(var(--primary))',
                 color: 'white', border: 'none', borderRadius: '10px',
                 fontSize: '15px', fontWeight: 600,
                 cursor: loading ? 'not-allowed' : 'pointer',
@@ -316,7 +315,7 @@ const Signup = () => {
 
           <p style={{ textAlign: 'center', fontSize: '14px', color: '#64748b', marginTop: '20px' }}>
             Already have an account?{' '}
-            <a href="/login" style={{ color: '#2563eb', fontWeight: 600, textDecoration: 'none' }}>
+            <a href="/login" style={{ color: 'hsl(var(--primary))', fontWeight: 600, textDecoration: 'none' }}>
               Sign in
             </a>
           </p>

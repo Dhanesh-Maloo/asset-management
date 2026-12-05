@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
-import axios from 'axios';
+import { useSubmitGuard } from '../lib/useSubmitGuard';
 import { fetchAllPages } from '../lib/fetchAllPages';
+import axios from 'axios';
 import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import DashboardLayout from '../components/DashboardLayout';
@@ -18,6 +19,9 @@ import { toast } from 'sonner';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
+
+// Show the backend's reason when it sent a plain string (e.g. 'Insufficient stock')
+const errMsg = (e, fallback) => (typeof e?.response?.data?.detail === 'string' ? e.response.data.detail : fallback);
 
 const Tickets = () => {
   const { user } = useAuth();
@@ -102,7 +106,7 @@ const Tickets = () => {
     }
   };
 
-  const handleCreate = async (e) => {
+  const [handleCreate, handleCreateBusy] = useSubmitGuard(async (e) => {
     e.preventDefault();
     try {
       await axios.post(`${API}/tickets`, linkedAsset ? { ...formData, asset_id: linkedAsset.id } : formData);
@@ -114,9 +118,9 @@ const Tickets = () => {
     } catch (error) {
       toast.error(error.response?.data?.detail || 'Failed to create ticket');
     }
-  };
+  });
 
-  const handleDelete = async () => {
+  const [handleDelete, handleDeleteBusy] = useSubmitGuard(async () => {
     try {
       await axios.delete(`${API}/tickets/${ticketToDelete.id}`);
       toast.success('Ticket deleted successfully');
@@ -126,9 +130,9 @@ const Tickets = () => {
     } catch (error) {
       toast.error(error.response?.data?.detail || 'Failed to delete ticket');
     }
-  };
+  });
 
-  const handleBulkDelete = async () => {
+  const [handleBulkDelete, handleBulkDeleteBusy] = useSubmitGuard(async () => {
     try {
       await axios.post(`${API}/tickets/bulk-delete`, { ids: selectedIds });
       toast.success(`${selectedIds.length} ticket(s) deleted`);
@@ -138,9 +142,9 @@ const Tickets = () => {
     } catch (error) {
       toast.error(error.response?.data?.detail || 'Failed to bulk delete tickets');
     }
-  };
+  });
 
-  const handleUpdate = async () => {
+  const [handleUpdate, handleUpdateBusy] = useSubmitGuard(async () => {
     try {
       const payload = {};
       if (updateData.status) payload.status = updateData.status;
@@ -152,9 +156,9 @@ const Tickets = () => {
       setUpdateData({ status: '', assigned_to: '' });
       fetchTickets();
     } catch (error) {
-      toast.error('Failed to update ticket');
+      toast.error(errMsg(error, 'Failed to update ticket'));
     }
-  };
+  });
 
   const getPriorityBadge = (priority) => {
     const config = {
@@ -223,7 +227,7 @@ const Tickets = () => {
     finally { setCommentsLoading(false); }
   };
 
-  const sendComment = async (e) => {
+  const [sendComment, sendCommentBusy] = useSubmitGuard(async (e) => {
     e.preventDefault();
     if (!newComment.trim()) return;
     setCommentSending(true);
@@ -234,9 +238,9 @@ const Tickets = () => {
       setTimeout(() => commentsEndRef.current?.scrollIntoView({ behavior: 'smooth' }), 100);
     } catch (e) { toast.error(e.response?.data?.detail || 'Failed to send comment'); }
     finally { setCommentSending(false); }
-  };
+  });
 
-  const saveCannedReply = async () => {
+  const [saveCannedReply, saveCannedReplyBusy] = useSubmitGuard(async () => {
     const content = newComment.trim();
     if (!content) { toast.error('Type the reply text first, then save it'); return; }
     const title = window.prompt('Name for this saved reply:');
@@ -246,7 +250,7 @@ const Tickets = () => {
       setCannedReplies((prev) => [...prev, res.data]);
       toast.success('Reply saved');
     } catch (e) { toast.error(e.response?.data?.detail || 'Failed to save reply'); }
-  };
+  });
 
   const deleteCannedReply = async (reply) => {
     if (!window.confirm(`Delete saved reply "${reply.title}"?`)) return;
@@ -257,6 +261,7 @@ const Tickets = () => {
   };
 
   const deleteComment = async (commentId) => {
+    if (!window.confirm('Delete this comment?')) return;
     try {
       await axios.delete(`${API}/tickets/${commentTicket.id}/comments/${commentId}`);
       setComments(prev => prev.filter(c => c.id !== commentId));
@@ -266,7 +271,7 @@ const Tickets = () => {
   return (
     <DashboardLayout>
       <div className="p-6 md:p-8 max-w-7xl mx-auto animate-fade-in" data-testid="tickets-page">
-        <div className="mb-8 flex items-center justify-between">
+        <div className="mb-8 flex flex-wrap items-center justify-between gap-4">
           <div>
             <h1 className="text-2xl md:text-3xl font-bold font-heading tracking-tight mb-1">
               Helpdesk Tickets
@@ -334,7 +339,7 @@ const Tickets = () => {
                     <TableRow>
                       {canManage && (
                         <TableHead className="w-10">
-                          <button onClick={toggleAll} className="text-slate-400 hover:text-primary">
+                          <button onClick={toggleAll} aria-label="Select all tickets" className="text-slate-400 hover:text-primary">
                             {selectedIds.length === tickets.length && tickets.length > 0
                               ? <CheckSquare className="h-4 w-4 text-primary" />
                               : <Square className="h-4 w-4" />}
@@ -363,7 +368,7 @@ const Tickets = () => {
                       >
                         {canManage && (
                           <TableCell>
-                            <button onClick={() => toggleSelect(ticket.id)} className="text-slate-400 hover:text-primary">
+                            <button onClick={() => toggleSelect(ticket.id)} aria-label={`Select ticket ${ticket.ticket_number || ticket.id}`} className="text-slate-400 hover:text-primary">
                               {selectedIds.includes(ticket.id)
                                 ? <CheckSquare className="h-4 w-4 text-primary" />
                                 : <Square className="h-4 w-4" />}
@@ -503,7 +508,7 @@ const Tickets = () => {
             </div>
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setCreateDialogOpen(false)}>Cancel</Button>
-              <Button type="submit" data-testid="submit-ticket-btn">Create Ticket</Button>
+              <Button disabled={handleCreateBusy} type="submit" data-testid="submit-ticket-btn">Create Ticket</Button>
             </DialogFooter>
           </form>
         </DialogContent>
@@ -559,7 +564,7 @@ const Tickets = () => {
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setUpdateDialogOpen(false)}>Cancel</Button>
-            <Button onClick={handleUpdate} data-testid="confirm-update-ticket-btn">Update</Button>
+            <Button disabled={handleUpdateBusy} onClick={handleUpdate} data-testid="confirm-update-ticket-btn">Update</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -575,7 +580,7 @@ const Tickets = () => {
           </DialogHeader>
           <DialogFooter>
             <Button variant="outline" onClick={() => setDeleteDialogOpen(false)}>Cancel</Button>
-            <Button variant="destructive" onClick={handleDelete}>Delete</Button>
+            <Button disabled={handleDeleteBusy} variant="destructive" onClick={handleDelete}>Delete</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -591,7 +596,7 @@ const Tickets = () => {
           </DialogHeader>
           <DialogFooter>
             <Button variant="outline" onClick={() => setBulkDeleteDialogOpen(false)}>Cancel</Button>
-            <Button variant="destructive" onClick={handleBulkDelete}>Delete All Selected</Button>
+            <Button disabled={handleBulkDeleteBusy} variant="destructive" onClick={handleBulkDelete}>Delete All Selected</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -606,18 +611,18 @@ const Tickets = () => {
                 <h3 className="font-semibold text-lg">Comments</h3>
                 <p className="text-xs text-slate-500">{commentTicket.ticket_number} — {commentTicket.title}</p>
               </div>
-              <button onClick={() => setCommentTicket(null)} className="p-2 hover:bg-muted rounded-full">
+              <button onClick={() => setCommentTicket(null)} aria-label="Close comments" className="p-2 hover:bg-muted rounded-full">
                 <X className="h-5 w-5 text-slate-500" />
               </button>
             </div>
 
             <div className="flex-1 overflow-y-auto p-5 space-y-3">
               {commentsLoading ? (
-                <div className="text-center py-10 text-slate-400 text-sm">Loading...</div>
+                <div className="text-center py-10 text-muted-foreground text-sm">Loading...</div>
               ) : comments.length === 0 ? (
                 <div className="text-center py-10">
                   <MessageSquare className="h-10 w-10 mx-auto text-slate-300 mb-2" />
-                  <p className="text-slate-400 text-sm">No comments yet. Be the first!</p>
+                  <p className="text-muted-foreground text-sm">No comments yet. Be the first!</p>
                 </div>
               ) : (
                 comments.map(c => (
@@ -630,10 +635,10 @@ const Tickets = () => {
                         {c.content}
                       </div>
                       <div className="flex items-center gap-2 mt-1">
-                        <span className="text-xs text-slate-400">{c.author_name}</span>
-                        <span className="text-xs text-slate-300">{new Date(c.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+                        <span className="text-xs text-muted-foreground">{c.author_name}</span>
+                        <span className="text-xs text-muted-foreground">{new Date(c.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
                         {(c.author_id === user?.id || ['super_admin', 'tenant_admin'].includes(user?.role)) && (
-                          <button onClick={() => deleteComment(c.id)} className="text-xs text-slate-300 hover:text-red-400 transition-colors">
+                          <button onClick={() => deleteComment(c.id)} aria-label="Delete comment" className="text-xs text-muted-foreground hover:text-red-500 transition-colors">
                             <Trash2 className="h-3 w-3" />
                           </button>
                         )}
@@ -653,7 +658,7 @@ const Tickets = () => {
                     <button type="button" className="pr-2 py-0.5 text-slate-400 hover:text-red-500" aria-label={`Delete ${r.title}`} onClick={() => deleteCannedReply(r)}>&times;</button>
                   </span>
                 ))}
-                <button type="button" onClick={saveCannedReply} className="text-xs text-primary hover:underline">+ Save text as reply</button>
+                <button disabled={saveCannedReplyBusy} type="button" onClick={saveCannedReply} className="text-xs text-primary hover:underline">+ Save text as reply</button>
               </div>
             )}
             <form onSubmit={sendComment} className="p-4 border-t flex gap-3">
@@ -663,8 +668,8 @@ const Tickets = () => {
                 placeholder="Write a comment..."
                 className="flex-1 border border-slate-300 rounded-full px-4 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/40"
               />
-              <button type="submit" disabled={commentSending || !newComment.trim()}
-                className="w-10 h-10 bg-primary text-white rounded-full flex items-center justify-center hover:bg-primary/90 disabled:opacity-50 flex-shrink-0">
+              <button type="submit" disabled={(commentSending || !newComment.trim()) || sendCommentBusy}
+                aria-label="Send comment" className="w-10 h-10 bg-primary text-white rounded-full flex items-center justify-center hover:bg-primary/90 disabled:opacity-50 flex-shrink-0">
                 <Send className="h-4 w-4" />
               </button>
             </form>

@@ -223,6 +223,7 @@ class TenantUpdate(BaseModel):
     enabled_features: Optional[List[str]] = None
     settings: Optional[dict] = None
     slack_webhook_url: Optional[str] = None
+    subdomain: Optional[str] = None
 
 class User(BaseModel):
     model_config = ConfigDict(extra="ignore")
@@ -266,6 +267,9 @@ class EmployeeCreate(BaseModel):
 
 class AdminSetPassword(BaseModel):
     new_password: str
+
+class AdminSetEmail(BaseModel):
+    email: EmailStr
 
 class Group(BaseModel):
     model_config = ConfigDict(extra="ignore")
@@ -343,7 +347,7 @@ class ProductCreate(BaseModel):
     specs: dict = {}
     image_url: str = Field("", max_length=500)
     stock: int = Field(0, ge=0)
-    price: float = Field(..., gt=0, description="Price must be greater than 0")
+    price: float = Field(0.0, ge=0, description="Optional; 0 means no price recorded")
     tenant_id: Optional[str] = None
 
 class ProductUpdate(BaseModel):
@@ -352,7 +356,7 @@ class ProductUpdate(BaseModel):
     description: Optional[str] = Field(None, max_length=2000)
     image_url: Optional[str] = Field(None, max_length=500)
     stock: Optional[int] = Field(None, ge=0)
-    price: Optional[float] = Field(None, gt=0)
+    price: Optional[float] = Field(None, ge=0)
 
 class Order(BaseModel):
     model_config = ConfigDict(extra="ignore")
@@ -452,7 +456,7 @@ class AssetCreate(BaseModel):
     serial_number: str = Field(..., min_length=1, max_length=100)
     tenant_id: str
     location: str = Field(..., min_length=1, max_length=200)
-    purchase_date: str = Field(..., min_length=1)
+    purchase_date: Optional[str] = None
     warranty_start_date: Optional[str] = None
     warranty_end_date: Optional[str] = None
     warranty_provider: str = ""
@@ -536,6 +540,48 @@ class AssetHistory(BaseModel):
     from_user_name: Optional[str] = None
     to_user_id: Optional[str] = None
     to_user_name: Optional[str] = None
+
+async def _assert_user_in_tenant(user_id: Optional[str], tenant_id: Optional[str], label: str = "User") -> None:
+    """A referenced user must belong to the same tenant (blocks cross-tenant references)."""
+    if not user_id:
+        return
+    u = await db.users.find_one({"id": user_id}, {"_id": 0, "tenant_id": 1})
+    if not u or u.get("tenant_id") != tenant_id:
+        raise HTTPException(status_code=400, detail=f"{label} not found in this organization")
+
+async def _assert_department_in_tenant(dept_id: Optional[str], tenant_id: Optional[str]) -> None:
+    if not dept_id:
+        return
+    d = await db.departments.find_one({"id": dept_id}, {"_id": 0, "tenant_id": 1})
+    if not d or d.get("tenant_id") != tenant_id:
+        raise HTTPException(status_code=400, detail="Department not found in this organization")
+
+async def _assert_product_visible(product_id: Optional[str], tenant_id: Optional[str]) -> None:
+    """Product must be the tenant's own or a global catalog product (tenant_id None/empty)."""
+    p = await db.products.find_one({"id": product_id, "is_deleted": {"$ne": True}}, {"_id": 0, "tenant_id": 1})
+    if not p or p.get("tenant_id") not in (None, "", tenant_id):
+        raise HTTPException(status_code=400, detail="Product not found")
+
+async def _validate_tenant_ref(tenant_id: Optional[str]) -> None:
+    """Reject blank/'default'/unknown tenant ids so setup records can never be created under no company."""
+    if not tenant_id or tenant_id == "default":
+        raise HTTPException(status_code=400, detail="Please choose a company for this record")
+    if not await db.tenants.find_one({"id": tenant_id}, {"_id": 0, "id": 1}):
+        raise HTTPException(status_code=400, detail="Company not found")
+
+async def _next_ticket_number(tenant_id: str) -> str:
+    """Atomic per-tenant ticket counter (numbers are never reused after a delete)."""
+    from pymongo import ReturnDocument
+    key = f"ticket:{tenant_id}"
+    if not await db.counters.find_one({"_id": key}, {"_id": 1}):
+        top = await db.tickets.count_documents({"tenant_id": tenant_id})
+        async for t in db.tickets.find({"tenant_id": tenant_id}, {"_id": 0, "ticket_number": 1}):
+            digits = re.sub(r"\D", "", t.get("ticket_number") or "")
+            if digits:
+                top = max(top, int(digits))
+        await db.counters.update_one({"_id": key}, {"$setOnInsert": {"seq": top}}, upsert=True)
+    doc = await db.counters.find_one_and_update({"_id": key}, {"$inc": {"seq": 1}}, return_document=ReturnDocument.AFTER)
+    return f"TKT-{doc['seq']:05d}"
 
 async def _holder_of(asset: dict) -> Optional[str]:
     """Current holder id of an asset: checked-out person wins over assignee."""
@@ -714,8 +760,10 @@ class LicenseCreate(BaseModel):
 class LicenseUpdate(BaseModel):
     name: Optional[str] = Field(None, max_length=200)
     vendor: Optional[str] = Field(None, max_length=200)
+    license_key: Optional[str] = Field(None, max_length=500)
     seats_total: Optional[int] = None
     seats_used: Optional[int] = None
+    purchase_date: Optional[str] = None
     expiry_date: Optional[str] = None
     cost: Optional[float] = None
     license_type: Optional[str] = None
@@ -2090,6 +2138,13 @@ async def update_tenant(tenant_id: str, tenant_update: TenantUpdate, current_use
         raise HTTPException(status_code=403, detail="Access denied")
     
     update_data = tenant_update.model_dump(exclude_unset=True)
+    if "subdomain" in update_data:
+        sd = (update_data["subdomain"] or "").strip().lower()
+        if sd and (len(sd) > 63 or not re.match(r'^[a-z0-9][a-z0-9\-]{0,61}[a-z0-9]?$', sd)):
+            raise HTTPException(status_code=400, detail="Subdomain must be lowercase letters, numbers, and hyphens only (max 63 chars)")
+        if sd and await db.tenants.find_one({"subdomain": sd, "id": {"$ne": tenant_id}}, {"_id": 0, "id": 1}):
+            raise HTTPException(status_code=400, detail="Subdomain already taken")
+        update_data["subdomain"] = sd
     # Merge settings key by key so it never conflicts with settings.slack_webhook_url (and keeps other keys)
     _settings_in = update_data.pop("settings", None)
     if isinstance(_settings_in, dict):
@@ -2115,10 +2170,28 @@ async def delete_tenant(tenant_id: str, current_user: User = Depends(get_current
         raise HTTPException(status_code=404, detail="Tenant not found")
 
     # Cascade delete all data belonging to this tenant
+    # Collections without a tenant_id of their own are removed through the ids of the parent records first
+    user_ids = [d["id"] async for d in db.users.find({"tenant_id": tenant_id}, {"_id": 0, "id": 1})]
+    asset_ids = [d["id"] async for d in db.assets.find({"tenant_id": tenant_id}, {"_id": 0, "id": 1})]
+    ticket_ids = [d["id"] async for d in db.tickets.find({"tenant_id": tenant_id}, {"_id": 0, "id": 1})]
+    order_ids = [d["id"] async for d in db.orders.find({"tenant_id": tenant_id}, {"_id": 0, "id": 1})]
+    if ticket_ids:
+        await db.ticket_comments.delete_many({"ticket_id": {"$in": ticket_ids}})
+    if asset_ids:
+        await db.asset_history.delete_many({"asset_id": {"$in": asset_ids}})
+        await db.asset_documents.delete_many({"asset_id": {"$in": asset_ids}})
+    if order_ids:
+        await db.approval_history.delete_many({"entity_id": {"$in": order_ids}})
+    if user_ids:
+        await db.password_resets.delete_many({"user_id": {"$in": user_ids}})
+        await db.user_sessions.delete_many({"user_id": {"$in": user_ids}})
     for col in ["users", "assets", "tickets", "orders", "products", "departments",
                 "groups", "locations", "vendors", "licenses", "reservations",
-                "maintenance_tasks", "api_keys", "audit_logs", "custom_fields",
-                "asset_transfers", "ticket_comments"]:
+                "maintenance_schedules", "api_keys", "audit_log", "custom_fields",
+                "asset_transfers", "ticket_comments", "master_qrs", "approval_workflows",
+                "amc_contracts", "asset_documents", "asset_history", "invite_tokens",
+                "canned_replies", "password_resets", "stock_audits", "demo_data_registry",
+                "email_log", "expiry_alerts_sent", "invoices", "approval_history"]:
         await db[col].delete_many({"tenant_id": tenant_id})
 
     await db.tenants.delete_one({"id": tenant_id})
@@ -2690,9 +2763,8 @@ async def bulk_import_products(file: UploadFile = File(...), current_user: User 
                 errors.append(f"Row {idx}: Invalid price")
                 continue
             
-            if price <= 0:
-                errors.append(f"Row {idx}: Price must be greater than 0")
-                continue
+            if price < 0:
+                price = 0.0
             
             try:
                 stock = int(float(row.get('stock', 0) or 0))
@@ -2856,7 +2928,7 @@ class BulkAssetItem(BaseModel):
 class BulkAssetCreate(BaseModel):
     product_id: str
     location: str = Field(..., min_length=1, max_length=200)
-    purchase_date: str = Field(..., min_length=1)
+    purchase_date: Optional[str] = None
     purchase_price: float = 0.0
     warranty_end_date: Optional[str] = None
     items: List[BulkAssetItem] = Field(..., min_length=1, max_length=500)
@@ -2870,7 +2942,7 @@ async def bulk_create_assets(data: BulkAssetCreate, current_user: User = Depends
     tenant_id = current_user.tenant_id or "default"
 
     product = await db.products.find_one({"id": data.product_id, "is_deleted": {"$ne": True}}, {"_id": 0, "tenant_id": 1})
-    if not product or (current_user.role != UserRole.SUPER_ADMIN and product.get("tenant_id") != tenant_id):
+    if not product or (current_user.role != UserRole.SUPER_ADMIN and product.get("tenant_id") not in (None, "", tenant_id)):
         raise HTTPException(status_code=400, detail="Product not found")
 
     # Next auto tag number for this tenant
@@ -3017,13 +3089,20 @@ async def update_asset(asset_id: str, asset_update: AssetUpdate, current_user: U
         raise HTTPException(status_code=404, detail="Asset not found")
     
     update_data = asset_update.model_dump(exclude_unset=True)
-    await db.assets.update_one({"id": asset_id}, {"$set": update_data})
+    if update_data.get("department_id"):
+        await _assert_department_in_tenant(update_data["department_id"], asset.get("tenant_id"))
+    ops: dict = {"$set": update_data}
+    # Back in the store (or disposed): the old holder must not stay attached to the asset
+    if asset_update.status in (AssetStatus.AVAILABLE, AssetStatus.DISPOSED):
+        ops["$unset"] = {"assigned_to": "", "checked_out_to": ""}
+    await db.assets.update_one({"id": asset_id}, ops)
 
     action = "updated"
     from_user_id = None
     if asset_update.status == AssetStatus.DISPOSED:
         action = "disposed"
-    elif asset_update.status == AssetStatus.AVAILABLE:
+    elif asset_update.status == AssetStatus.AVAILABLE and asset.get("status") != AssetStatus.AVAILABLE.value:
+        # Only a real change to "available" is a retrieval; re-saving an available asset is a plain edit
         action = "retrieved"
         from_user_id = await _holder_of(asset)
 
@@ -3045,8 +3124,7 @@ async def update_asset(asset_id: str, asset_update: AssetUpdate, current_user: U
 @api_router.post("/tickets", response_model=Ticket)
 async def create_ticket(ticket_data: TicketCreate, current_user: User = Depends(get_current_user)):
     await check_tier_limit(current_user.tenant_id, "tickets")
-    ticket_count = await db.tickets.count_documents({"tenant_id": current_user.tenant_id or "default"})
-    ticket_number = f"TKT-{ticket_count + 1:05d}"
+    ticket_number = await _next_ticket_number(current_user.tenant_id or "default")
     
     tenant_id = current_user.tenant_id or "default"
     fields = ticket_data.model_dump()
@@ -3106,6 +3184,8 @@ async def update_ticket(ticket_id: str, ticket_update: TicketUpdate, current_use
         raise HTTPException(status_code=404, detail="Ticket not found")
 
     update_data = ticket_update.model_dump(exclude_unset=True)
+    if update_data.get("assigned_to"):
+        await _assert_user_in_tenant(update_data["assigned_to"], ticket.get("tenant_id"), "Assignee")
     now_iso = datetime.now(timezone.utc).isoformat()
     update_data["updated_at"] = now_iso
     unset: dict = {}
@@ -3421,8 +3501,8 @@ async def import_employees(
     await write_audit_log(current_user.id, "bulk_create", "user", "import", f"Imported {created} employees", tenant_id=target_tenant)
     return {"created": created, "skipped": len(errors), "errors": errors, "warnings": warnings}
 
-async def _get_manageable_user(user_id: str, current_user: User) -> dict:
-    """Load a user the caller may manage passwords for (404 rather than 403 across tenants)."""
+async def _get_manageable_user(user_id: str, current_user: User, manages: str = "passwords") -> dict:
+    """Load a user the caller may manage (404 rather than 403 across tenants)."""
     if current_user.role not in [UserRole.SUPER_ADMIN, UserRole.TENANT_ADMIN]:
         raise HTTPException(status_code=403, detail="Access denied")
     target = await db.users.find_one({"id": user_id}, {"_id": 0})
@@ -3432,7 +3512,7 @@ async def _get_manageable_user(user_id: str, current_user: User) -> dict:
         if target.get("tenant_id") != current_user.tenant_id:
             raise HTTPException(status_code=404, detail="User not found")
         if target["role"] in ["tenant_admin", "super_admin"] and target["id"] != current_user.id:
-            raise HTTPException(status_code=403, detail="Cannot manage passwords of admin accounts")
+            raise HTTPException(status_code=403, detail=f"Cannot manage {manages} of admin accounts")
     return target
 
 @api_router.put("/users/{user_id}/password")
@@ -3444,6 +3524,30 @@ async def admin_set_password(user_id: str, data: AdminSetPassword, current_user:
     invalidate_user_cache(user_id)
     await write_audit_log(current_user.id, "change_password", "user", user_id, f"Password set for {target['email']}", tenant_id=target.get("tenant_id"))
     return {"message": "Password updated"}
+
+@api_router.put("/users/{user_id}/email")
+async def admin_set_email(user_id: str, data: AdminSetEmail, current_user: User = Depends(get_current_user)):
+    """Change a user's sign-in email. The password is untouched; they sign in with the new address."""
+    target = await _get_manageable_user(user_id, current_user, manages="email addresses")
+    new_email = data.email.strip()
+    old_email = target.get("email", "")
+    if new_email == old_email:
+        raise HTTPException(status_code=400, detail="This is already the user's email address")
+    clash = await db.users.find_one(
+        {"email": {"$regex": f"^{re.escape(new_email)}$", "$options": "i"}, "id": {"$ne": user_id}},
+        {"_id": 0, "id": 1},
+    )
+    if clash:
+        raise HTTPException(status_code=400, detail="Email already registered")
+    await db.users.update_one({"id": user_id}, {"$set": {"email": new_email}})
+    invalidate_user_cache(user_id)
+    # Any live reset link was emailed to the old address, so retire it
+    await db.password_resets.update_many({"user_id": user_id, "used": False}, {"$set": {"used": True}})
+    await write_audit_log(
+        current_user.id, "update", "user", user_id,
+        f"Email changed from {old_email} to {new_email}", tenant_id=target.get("tenant_id"),
+    )
+    return {"message": "Email updated", "email": new_email}
 
 @api_router.post("/users/{user_id}/password-reset-link")
 async def admin_send_reset_link(user_id: str, current_user: User = Depends(get_current_user)):
@@ -3502,6 +3606,8 @@ async def create_group(group_data: GroupCreate, current_user: User = Depends(get
     if current_user.role == UserRole.TENANT_ADMIN and group_data.tenant_id != current_user.tenant_id:
         raise HTTPException(status_code=403, detail="Cannot create groups for other tenants")
     
+    if current_user.role == UserRole.SUPER_ADMIN:
+        await _validate_tenant_ref(group_data.tenant_id)
     group = Group(**group_data.model_dump())
     await db.groups.insert_one(group.model_dump())
     return group
@@ -3562,6 +3668,10 @@ async def delete_group(group_id: str, current_user: User = Depends(get_current_u
     if user_count > 0:
         raise HTTPException(status_code=400, detail=f"Cannot delete group: {user_count} user(s) are assigned to it. Reassign them first.")
     
+    wf_count = await db.approval_workflows.count_documents({"$or": [{"checker_group_id": group_id}, {"approver_group_id": group_id}]})
+    if wf_count > 0:
+        raise HTTPException(status_code=400, detail=f"Cannot delete group: {wf_count} approval workflow(s) use it. Change or remove those workflows first.")
+
     await db.groups.delete_one({"id": group_id})
     return {"message": "Group deleted"}
 
@@ -3921,6 +4031,7 @@ async def checkout_asset(asset_id: str, checkout_data: AssetCheckout, current_us
     
     if asset["status"] not in [AssetStatus.AVAILABLE, AssetStatus.IN_USE]:
         raise HTTPException(status_code=400, detail="Asset not available for checkout")
+    await _assert_user_in_tenant(checkout_data.checked_out_to, asset.get("tenant_id"), "Employee")
     
     update_data = {
         "status": AssetStatus.CHECKED_OUT,
@@ -3975,7 +4086,7 @@ async def return_asset(asset_id: str, return_data: AssetReturn, current_user: Us
         "last_days_overdue": days_overdue,
     }
 
-    await db.assets.update_one({"id": asset_id}, {"$set": update_data})
+    await db.assets.update_one({"id": asset_id}, {"$set": update_data, "$unset": {"checked_out_to": "", "assigned_to": ""}})
 
     notes_parts = [return_data.condition_notes or "Asset returned"]
     notes_parts.append(f"Condition: {return_data.return_condition}")
@@ -4542,11 +4653,13 @@ async def get_tenant_usage(tenant_id: str, current_user: User = Depends(get_curr
         raise HTTPException(status_code=404, detail="Tenant not found")
     
     # Get current tier
-    tier_id = tenant.get("subscription_tier_id", "tier-free")
+    tier_id = tenant.get("subscription_tier_id") or "tier-free"
     tier = await db.subscription_tiers.find_one({"id": tier_id}, {"_id": 0})
     if not tier:
         # Fallback to default tier
         tier = await db.subscription_tiers.find_one({"is_default": True}, {"_id": 0})
+    if not tier:
+        tier = {"id": tier_id, "name": "Free", "limits": {}}
     
     # Calculate current usage
     user_count = await db.users.count_documents({"tenant_id": tenant_id})
@@ -4628,6 +4741,8 @@ def _payu_response_hash(salt, status, txnid, amount, productinfo, firstname, ema
 
 @api_router.post("/payments/initiate")
 async def initiate_payment(request: Request, current_user: User = Depends(get_current_user)):
+    if current_user.role not in [UserRole.SUPER_ADMIN, UserRole.TENANT_ADMIN]:
+        raise HTTPException(status_code=403, detail="Only the company admin can change the subscription plan")
     body = await request.json()
     tier_id = body.get('tier_id')
     if not tier_id:
@@ -5163,6 +5278,8 @@ async def create_department(dept_data: DepartmentCreate, current_user: User = De
         raise HTTPException(status_code=403, detail="Access denied")
     if current_user.role == UserRole.TENANT_ADMIN and dept_data.tenant_id != current_user.tenant_id:
         raise HTTPException(status_code=403, detail="Cannot create departments for other tenants")
+    if current_user.role == UserRole.SUPER_ADMIN:
+        await _validate_tenant_ref(dept_data.tenant_id)
     dept = Department(**dept_data.model_dump())
     await db.departments.insert_one(dept.model_dump())
     return dept
@@ -5202,8 +5319,11 @@ async def delete_department(dept_id: str, current_user: User = Depends(get_curre
     if not dept:
         raise HTTPException(status_code=404, detail="Department not found")
     _assert_same_tenant(current_user, dept.get("tenant_id"))
+    # Assets/users that pointed at this department become "No Department" instead of silently disappearing from reports
+    a = await db.assets.update_many({"department_id": dept_id}, {"$set": {"department_id": None}})
+    u = await db.users.update_many({"department_id": dept_id}, {"$set": {"department_id": None}})
     await db.departments.delete_one({"id": dept_id})
-    return {"message": "Department deleted"}
+    return {"message": f"Department deleted. {a.modified_count} asset(s) and {u.modified_count} user(s) are now unassigned."}
 
 @api_router.get("/departments/{dept_id}/stats")
 async def get_department_stats(dept_id: str, current_user: User = Depends(get_current_user)):
@@ -5391,6 +5511,8 @@ async def create_location(loc: LocationCreate, current_user: User = Depends(get_
     data = loc.model_dump()
     if current_user.role != UserRole.SUPER_ADMIN:
         data["tenant_id"] = current_user.tenant_id
+    else:
+        await _validate_tenant_ref(data.get("tenant_id"))
     location = Location(**data)
     await db.locations.insert_one(location.model_dump())
     return location
@@ -5634,6 +5756,8 @@ async def create_vendor(vendor: VendorCreate, current_user: User = Depends(get_c
     data = vendor.model_dump()
     if current_user.role != UserRole.SUPER_ADMIN:
         data["tenant_id"] = current_user.tenant_id
+    else:
+        await _validate_tenant_ref(data.get("tenant_id"))
     v = Vendor(**data)
     await db.vendors.insert_one(v.model_dump())
     return v
@@ -5674,6 +5798,8 @@ async def create_license(lic: LicenseCreate, current_user: User = Depends(get_cu
     data = lic.model_dump()
     if current_user.role != UserRole.SUPER_ADMIN:
         data["tenant_id"] = current_user.tenant_id
+    else:
+        await _validate_tenant_ref(data.get("tenant_id"))
     license_obj = SoftwareLicense(**data)
     await db.licenses.insert_one(license_obj.model_dump())
     return license_obj
@@ -5695,7 +5821,13 @@ async def list_licenses(current_user: User = Depends(get_current_user_hybrid)):
 async def update_license(license_id: str, update: LicenseUpdate, current_user: User = Depends(get_current_user_hybrid)):
     if current_user.role not in [UserRole.SUPER_ADMIN, UserRole.TENANT_ADMIN, UserRole.ASSET_MANAGER]:
         raise HTTPException(status_code=403, detail="Access denied")
-    updates = {k: v for k, v in update.model_dump().items() if v is not None}
+    # exclude_unset lets the dates be cleared (explicit null); the other fields ignore null
+    updates = update.model_dump(exclude_unset=True)
+    for k in ("name", "vendor", "license_key", "seats_total", "seats_used", "cost", "license_type", "notes"):
+        if k in updates and updates[k] is None:
+            updates.pop(k)
+    if not updates:
+        raise HTTPException(status_code=400, detail="No fields to update")
     result = await db.licenses.update_one({"id": license_id, **_tenant_scope(current_user)}, {"$set": updates})
     if result.matched_count == 0:
         raise HTTPException(status_code=404, detail="License not found")
@@ -5707,6 +5839,8 @@ async def seed_demo_licenses(current_user: User = Depends(get_current_user)):
         raise HTTPException(status_code=403, detail="Access denied")
 
     tenant_id = current_user.tenant_id
+    if not tenant_id:
+        raise HTTPException(status_code=400, detail="Demo licenses can only be loaded inside a company account (log in as a company admin).")
     now = datetime.now(timezone.utc)
 
     demo_licenses = [
@@ -5822,6 +5956,16 @@ async def list_reservations(current_user: User = Depends(get_current_user_hybrid
     if current_user.role == UserRole.EMPLOYEE:
         query["reserved_by"] = current_user.id
     reservations = await db.reservations.find(query, {"_id": 0}).sort("created_at", -1).to_list(500)
+    asset_ids = list({r.get("asset_id") for r in reservations if r.get("asset_id")})
+    assets_by_id = {a["id"]: a async for a in db.assets.find({"id": {"$in": asset_ids}}, {"_id": 0, "id": 1, "asset_tag": 1, "product_id": 1})} if asset_ids else {}
+    prod_ids = list({a.get("product_id") for a in assets_by_id.values() if a.get("product_id")})
+    prod_names = {p["id"]: p.get("name") async for p in db.products.find({"id": {"$in": prod_ids}}, {"_id": 0, "id": 1, "name": 1})} if prod_ids else {}
+    user_names = await _user_names([r.get("reserved_by") for r in reservations])
+    for r in reservations:
+        a = assets_by_id.get(r.get("asset_id"), {})
+        r["asset_tag"] = a.get("asset_tag", "")
+        r["asset_name"] = prod_names.get(a.get("product_id")) or a.get("asset_tag") or "Unknown asset"
+        r["reserved_by_name"] = user_names.get(r.get("reserved_by"), "Unknown user")
     return reservations
 
 @api_router.put("/reservations/{reservation_id}")
@@ -6038,8 +6182,15 @@ async def bulk_update_assets(body: BulkAssetUpdate, current_user: User = Depends
     query = {"id": {"$in": body.ids}}
     if current_user.role != UserRole.SUPER_ADMIN:
         query["tenant_id"] = current_user.tenant_id
+    if body.department_id:
+        dept = await db.departments.find_one({"id": body.department_id}, {"_id": 0, "tenant_id": 1})
+        if not dept:
+            raise HTTPException(status_code=400, detail="Department not found")
+        if current_user.role == UserRole.SUPER_ADMIN:
+            query["tenant_id"] = dept.get("tenant_id")   # only touch assets of the department's own company
+        else:
+            await _assert_department_in_tenant(body.department_id, current_user.tenant_id)
     ops: dict = {"$set": updates}
-    # Back in store (or gone): nobody holds it any more, otherwise the asset page keeps showing the old holder
     if updates.get("status") in ("available", "disposed"):
         ops["$unset"] = {"assigned_to": "", "checked_out_to": ""}
     result = await db.assets.update_many(query, ops)
@@ -6350,12 +6501,14 @@ async def report_maintenance_costs(current_user: User = Depends(get_current_user
     now = datetime.now(timezone.utc)
     monthly_costs = []
     for i in range(5, -1, -1):
-        month_start = (now.replace(day=1) - timedelta(days=i * 30)).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+        # step back by whole calendar months (30-day jumps repeated or skipped months)
+        m_index = now.year * 12 + (now.month - 1) - i
+        month_start = datetime(m_index // 12, m_index % 12 + 1, 1, tzinfo=timezone.utc)
         if i == 0:
             month_end = now
         else:
-            next_m = month_start.replace(day=28) + timedelta(days=4)
-            month_end = next_m.replace(day=1)
+            n_index = m_index + 1
+            month_end = datetime(n_index // 12, n_index % 12 + 1, 1, tzinfo=timezone.utc)
         records = await db.maintenance_schedules.find(
             {**tenant_q, "completed_date": {"$gte": month_start.isoformat(), "$lt": month_end.isoformat()}},
             {"cost": 1}
@@ -6531,7 +6684,11 @@ async def check_tier_limit(tenant_id: str, resource: str):
     if not tenant:
         return
     
-    tier_id = tenant.get("subscription_tier_id", "tier-free")
+    # Self-signup tenants store subscription_tier_id as null. Enforcement stays as before for them
+    # (turning limits on retroactively would lock existing customers out), so only a real tier is enforced.
+    tier_id = tenant.get("subscription_tier_id")
+    if not tier_id:
+        return
     tier = await db.subscription_tiers.find_one({"id": tier_id}, {"_id": 0})
     if not tier:
         return
@@ -7167,8 +7324,14 @@ async def import_assets(
     if current_user.role == UserRole.SUPER_ADMIN:
         products_list = await db.products.find({"is_deleted": {"$ne": True}}, {"_id": 0, "id": 1, "name": 1, "tenant_id": 1}).to_list(5000)
     else:
-        products_list = await db.products.find({"tenant_id": tenant_id, "is_deleted": {"$ne": True}}, {"_id": 0, "id": 1, "name": 1, "tenant_id": 1}).to_list(2000)
-    product_map = {p["name"].strip().lower(): p["id"] for p in products_list}
+        products_list = await db.products.find(
+            {"$or": [{"tenant_id": tenant_id}, {"tenant_id": None}, {"tenant_id": ""}], "is_deleted": {"$ne": True}},
+            {"_id": 0, "id": 1, "name": 1, "tenant_id": 1}).to_list(2000)
+    # own products win over a global product with the same name
+    product_map = {}
+    for p in sorted(products_list, key=lambda x: 0 if x.get("tenant_id") == tenant_id else 1, reverse=True):
+        product_map[p["name"].strip().lower()] = p["id"]
+    visible_product_ids = {p["id"] for p in products_list}
     # Optional assigned_to_email column: assign on import without notifying (bulk onboarding of existing holdings)
     tenant_users = await db.users.find({"tenant_id": tenant_id}, {"_id": 0, "id": 1, "email": 1}).to_list(10000)
     user_by_email = {(u.get("email") or "").strip().lower(): u["id"] for u in tenant_users if u.get("email")}
@@ -7194,11 +7357,21 @@ async def import_assets(
         if not product_id:
             skipped.append(f"Row {i}: product '{pname}' not found — check product_name matches your product catalog")
             continue
-        # Check duplicate serial (deleted assets don't count, so a removed record can be re-added)
-        existing = await db.assets.find_one({"serial_number": serial_number, "tenant_id": tenant_id, "is_deleted": {"$ne": True}})
+        if current_user.role != UserRole.SUPER_ADMIN and product_id not in visible_product_ids:
+            skipped.append(f"Row {i}: product_id {product_id} is not in your catalog")
+            continue
+        # Check duplicate serial (case-insensitive, ignoring deleted assets)
+        existing = await db.assets.find_one({"serial_number": {"$regex": f"^{re.escape(serial_number)}$", "$options": "i"},
+                                             "tenant_id": tenant_id, "is_deleted": {"$ne": True}})
         if existing:
             skipped.append(f"Row {i}: serial {serial_number} already exists")
             continue
+        row_dept = str(row.get("department_id") or "").strip() or None
+        if row_dept:
+            d = await db.departments.find_one({"id": row_dept}, {"_id": 0, "tenant_id": 1})
+            if not d or d.get("tenant_id") != tenant_id:
+                skipped.append(f"Row {i}: department_id {row_dept} not found in your organization")
+                continue
         def _float(v):
             try: return float(v)
             except: return 0.0
@@ -7334,6 +7507,8 @@ async def accept_invite(token: str, accept_data: InviteAccept):
         raise HTTPException(status_code=404, detail="Invite not found or already used")
     if datetime.fromisoformat(invite["expires_at"]) < datetime.now(timezone.utc):
         raise HTTPException(status_code=410, detail="Invite link has expired")
+    if invite.get("tenant_id") and not await db.tenants.find_one({"id": invite["tenant_id"]}, {"_id": 0, "id": 1}):
+        raise HTTPException(status_code=410, detail="This organization no longer exists")
     validate_password_strength(accept_data.password)
     # Check email not already taken (race condition guard)
     if await db.users.find_one({"email": invite["email"]}):

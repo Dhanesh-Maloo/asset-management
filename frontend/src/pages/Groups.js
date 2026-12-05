@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useSubmitGuard } from '../lib/useSubmitGuard';
 import axios from 'axios';
 import { useAuth } from '../contexts/AuthContext';
 import DashboardLayout from '../components/DashboardLayout';
@@ -74,8 +75,12 @@ const Groups = () => {
     }
   };
 
-  const handleCreate = async (e) => {
+  const [handleCreate, handleCreateBusy] = useSubmitGuard(async (e) => {
     e.preventDefault();
+    if (user.role === 'super_admin' && !formData.tenant_id) {
+      toast.error('Please select a company for this group');
+      return;
+    }
     try {
       const payload = {
         ...formData,
@@ -87,11 +92,11 @@ const Groups = () => {
       setFormData({ name: '', group_type: 'user_group', tenant_id: '', description: '', permissions: [] });
       fetchData();
     } catch (error) {
-      toast.error('Failed to create group');
+      toast.error(typeof error.response?.data?.detail === 'string' ? error.response.data.detail : 'Failed to create group');
     }
-  };
+  });
 
-  const handleUpdatePermissions = async () => {
+  const [handleUpdatePermissions, handleUpdatePermissionsBusy] = useSubmitGuard(async () => {
     try {
       await axios.patch(`${API}/groups/${selectedGroup.id}`, selectedPermissions, {
         headers: { 'Content-Type': 'application/json' }
@@ -103,14 +108,14 @@ const Groups = () => {
     } catch (error) {
       toast.error('Failed to update permissions');
     }
-  };
+  });
 
   const handleDelete = async (group) => {
     setGroupToDelete(group);
     setDeleteDialogOpen(true);
   };
 
-  const confirmDelete = async () => {
+  const [confirmDelete, confirmDeleteBusy] = useSubmitGuard(async () => {
     if (!groupToDelete) return;
     try {
       await axios.delete(`${API}/groups/${groupToDelete.id}`);
@@ -121,7 +126,7 @@ const Groups = () => {
     } catch (error) {
       toast.error(error.response?.data?.detail || 'Failed to delete group');
     }
-  };
+  });
 
   const openPermissionsDialog = (group) => {
     setSelectedGroup(group);
@@ -147,7 +152,7 @@ const Groups = () => {
   return (
     <DashboardLayout>
       <div className="p-6 md:p-8 max-w-7xl mx-auto animate-fade-in" data-testid="groups-page">
-        <div className="mb-8 flex items-center justify-between">
+        <div className="mb-8 flex flex-wrap items-center justify-between gap-4">
           <div>
             <h1 className="text-2xl md:text-3xl font-bold font-heading tracking-tight mb-1">
               Group Management
@@ -227,6 +232,7 @@ const Groups = () => {
                               variant="ghost"
                               className="text-red-500 hover:text-red-700"
                               onClick={() => handleDelete(group)}
+                              aria-label="Delete group"
                               data-testid={`delete-group-btn-${group.id}`}
                             >
                               <Trash2 className="h-4 w-4" />
@@ -300,7 +306,7 @@ const Groups = () => {
             </div>
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setDialogOpen(false)}>Cancel</Button>
-              <Button type="submit" data-testid="submit-group-btn">Create Group</Button>
+              <Button disabled={handleCreateBusy} type="submit" data-testid="submit-group-btn">Create Group</Button>
             </DialogFooter>
           </form>
         </DialogContent>
@@ -337,7 +343,7 @@ const Groups = () => {
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setPermissionsDialogOpen(false)}>Cancel</Button>
-            <Button onClick={handleUpdatePermissions} data-testid="save-permissions-btn">Save Permissions</Button>
+            <Button disabled={handleUpdatePermissionsBusy} onClick={handleUpdatePermissions} data-testid="save-permissions-btn">Save Permissions</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -353,7 +359,7 @@ const Groups = () => {
           </DialogHeader>
           <DialogFooter>
             <Button variant="outline" onClick={() => { setDeleteDialogOpen(false); setGroupToDelete(null); }}>Cancel</Button>
-            <Button variant="destructive" onClick={confirmDelete} data-testid="confirm-delete-group-btn">Delete Group</Button>
+            <Button disabled={confirmDeleteBusy} variant="destructive" onClick={confirmDelete} data-testid="confirm-delete-group-btn">Delete Group</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

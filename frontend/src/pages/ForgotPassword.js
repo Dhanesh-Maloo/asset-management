@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useSubmitGuard } from '../lib/useSubmitGuard';
 import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import { Button } from '../components/ui/button';
@@ -17,8 +18,7 @@ const ForgotPassword = () => {
   const [email, setEmail] = useState('');
   const [loading, setLoading] = useState(false);
 
-  const handleRequestReset = async (e) => {
-    e.preventDefault();
+  const [handleRequestReset] = useSubmitGuard(async (e) => {
     setLoading(true);
     try {
       const res = await axios.post(`${API}/auth/forgot-password`, { email });
@@ -33,7 +33,7 @@ const ForgotPassword = () => {
     } finally {
       setLoading(false);
     }
-  };
+  });
 
   return (
     <div className="min-h-screen flex flex-col items-center justify-center bg-sidebar relative overflow-hidden p-4">

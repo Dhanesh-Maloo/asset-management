@@ -2,6 +2,9 @@ import React, { useState, useEffect } from 'react';
 import axios from 'axios';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
+import { useTenant } from '../contexts/TenantContext';
+import { formatMoney } from '../lib/formatMoney';
+import { useSubmitGuard } from '../lib/useSubmitGuard';
 import DashboardLayout from '../components/DashboardLayout';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '../components/ui/card';
 import { Button } from '../components/ui/button';
@@ -29,9 +32,14 @@ import { toast } from 'sonner';
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
 
+const ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+/** Escape text before it is written into the print window's HTML. */
+const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ESCAPES[c]);
+
 const AssetDetail = () => {
   const { assetId } = useParams();
   const navigate = useNavigate();
+  const { tenantBranding, currency } = useTenant();
   const { user } = useAuth();
   
   const [asset, setAsset] = useState(null);
@@ -81,7 +89,7 @@ const AssetDetail = () => {
       // Single-asset endpoint: only it returns photo_url (the list response leaves it out).
       const [assetRes, productsRes] = await Promise.all([
         axios.get(`${API}/assets/${assetId}`).catch((err) => (err.response?.status === 404 ? { data: null } : Promise.reject(err))),
-        axios.get(`${API}/products`)
+        axios.get(`${API}/products`, { params: { limit: 500 } })
       ]);
       let maintenanceData = [];
       try {
@@ -146,7 +154,7 @@ const AssetDetail = () => {
     }
   };
 
-  const handleCheckout = async () => {
+  const [handleCheckout] = useSubmitGuard(async () => {
     if (!checkoutData.checked_out_to || !checkoutData.expected_return_date) {
       toast.error('Please fill all fields');
       return;
@@ -161,9 +169,9 @@ const AssetDetail = () => {
     } catch (error) {
       toast.error(error.response?.data?.detail || 'Failed to checkout asset');
     }
-  };
+  });
 
-  const handleReturn = async () => {
+  const [handleReturn] = useSubmitGuard(async () => {
     try {
       const res = await axios.post(`${API}/assets/${assetId}/return`, {
         condition_notes: returnNotes,
@@ -182,9 +190,9 @@ const AssetDetail = () => {
     } catch (error) {
       toast.error(error.response?.data?.detail || 'Failed to return asset');
     }
-  };
+  });
 
-  const handleScheduleMaintenance = async () => {
+  const [handleScheduleMaintenance] = useSubmitGuard(async () => {
     if (!maintenanceData.title || !maintenanceData.scheduled_date) {
       toast.error('Please fill required fields');
       return;
@@ -208,9 +216,9 @@ const AssetDetail = () => {
     } catch (error) {
       toast.error('Failed to schedule maintenance');
     }
-  };
+  });
 
-  const handleCompleteMaintenance = async () => {
+  const [handleCompleteMaintenance] = useSubmitGuard(async () => {
     try {
       await axios.post(`${API}/maintenance/${selectedMaintenanceId}/complete`, {
         cost: parseFloat(completeMaintenanceData.cost) || 0,
@@ -225,7 +233,7 @@ const AssetDetail = () => {
     } catch (error) {
       toast.error('Failed to complete maintenance');
     }
-  };
+  });
 
   const getMaintenanceStatusBadge = (status) => {
     const config = {
@@ -264,7 +272,7 @@ const AssetDetail = () => {
     printWindow.document.write(`<!DOCTYPE html>
 <html>
 <head>
-  <title>Asset Label — ${asset?.asset_tag}</title>
+  <title>Asset Label — ${esc(asset?.asset_tag)}</title>
   <style>
     @page { size: 3.5in 2in; margin: 0; }
     * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -285,18 +293,18 @@ const AssetDetail = () => {
 </head>
 <body>
   <div class="label">
-    <div class="header">Asset Management</div>
+    <div class="header">${esc(tenantBranding?.company_name || 'Ownix')}</div>
     <div class="body">
       <div class="qr-wrap">${qrSvg}</div>
       <div class="info">
-        <div class="asset-tag">${asset?.asset_tag || ''}</div>
-        <div class="product-name">${product?.name || ''}</div>
+        <div class="asset-tag">${esc(asset?.asset_tag)}</div>
+        <div class="product-name">${esc(product?.name)}</div>
         <hr />
-        ${dept ? `<div class="row"><span class="lbl">Dept</span><span>${dept}</span></div>` : ''}
-        ${location ? `<div class="row"><span class="lbl">Location</span><span>${location}</span></div>` : ''}
-        ${assignedName ? `<div class="row"><span class="lbl">Assigned</span><span>${assignedName}</span></div>` : ''}
-        ${purchaseDate ? `<div class="row"><span class="lbl">Purchased</span><span>${purchaseDate}</span></div>` : ''}
-        <div class="serial">S/N: ${asset?.serial_number || 'N/A'}</div>
+        ${dept ? `<div class="row"><span class="lbl">Dept</span><span>${esc(dept)}</span></div>` : ''}
+        ${location ? `<div class="row"><span class="lbl">Location</span><span>${esc(location)}</span></div>` : ''}
+        ${assignedName ? `<div class="row"><span class="lbl">Assigned</span><span>${esc(assignedName)}</span></div>` : ''}
+        ${purchaseDate ? `<div class="row"><span class="lbl">Purchased</span><span>${esc(purchaseDate)}</span></div>` : ''}
+        <div class="serial">S/N: ${esc(asset?.serial_number || 'N/A')}</div>
       </div>
     </div>
     <div class="footer">Scan QR code to view full asset details</div>
@@ -427,7 +435,7 @@ const AssetDetail = () => {
     link.setAttribute('download', filename);
     // Use fetch with auth header
     fetch(`${API}/assets/${assetId}/documents/${docId}/download`, { headers: { Authorization: `Bearer ${token}` } })
-      .then(r => r.blob()).then(blob => {
+      .then(r => { if (!r.ok) throw new Error('download failed'); return r.blob(); }).then(blob => {
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url; a.download = filename; a.click();
@@ -450,7 +458,7 @@ const AssetDetail = () => {
     } catch { /* ignore */ }
   };
 
-  const handleAddAMC = async () => {
+  const [handleAddAMC] = useSubmitGuard(async () => {
     if (!amcForm.vendor_name || !amcForm.start_date || !amcForm.end_date) { toast.error('Fill required fields'); return; }
     setAmcSaving(true);
     try {
@@ -461,7 +469,7 @@ const AssetDetail = () => {
       fetchAMC();
     } catch (e) { toast.error(e.response?.data?.detail || 'Failed to add AMC contract'); }
     finally { setAmcSaving(false); }
-  };
+  });
 
   const handleDeleteAMC = async (contractId) => {
     if (!window.confirm('Delete this AMC contract?')) return;
@@ -477,7 +485,7 @@ const AssetDetail = () => {
   const [disposeForm, setDisposeForm] = useState({ disposal_method: 'scrapped', disposal_date: '', disposal_notes: '', sale_proceeds: 0 });
   const [disposeSaving, setDisposeSaving] = useState(false);
 
-  const handleDispose = async () => {
+  const [handleDispose] = useSubmitGuard(async () => {
     if (!disposeForm.disposal_date) { toast.error('Please enter disposal date'); return; }
     setDisposeSaving(true);
     try {
@@ -487,7 +495,7 @@ const AssetDetail = () => {
       fetchAssetDetails();
     } catch (e) { toast.error(e.response?.data?.detail || 'Failed to dispose asset'); }
     finally { setDisposeSaving(false); }
-  };
+  });
 
   // ── Transfer Request ──────────────────────────────────────────────────────
   const [transferOpen, setTransferOpen] = useState(false);
@@ -495,7 +503,7 @@ const AssetDetail = () => {
   const [transferReason, setTransferReason] = useState('');
   const [transferSaving, setTransferSaving] = useState(false);
 
-  const handleTransfer = async () => {
+  const [handleTransfer] = useSubmitGuard(async () => {
     if (!transferUserId) { toast.error('Select a user'); return; }
     setTransferSaving(true);
     try {
@@ -506,7 +514,7 @@ const AssetDetail = () => {
       setTransferReason('');
     } catch (e) { toast.error(e.response?.data?.detail || 'Failed to submit transfer'); }
     finally { setTransferSaving(false); }
-  };
+  });
 
   if (loading) {
     return (
@@ -684,7 +692,7 @@ const AssetDetail = () => {
                       </div>
                       {asset.lessor_name && <div><p className="text-sm text-muted-foreground">Lessor</p><p className="font-medium">{asset.lessor_name}</p></div>}
                       {asset.lease_end_date && <div><p className="text-sm text-muted-foreground">Lease Ends</p><p>{new Date(asset.lease_end_date).toLocaleDateString()}</p></div>}
-                      {asset.monthly_lease_payment > 0 && <div><p className="text-sm text-muted-foreground">Monthly Payment</p><p>₹{asset.monthly_lease_payment.toLocaleString()}</p></div>}
+                      {asset.monthly_lease_payment > 0 && <div><p className="text-sm text-muted-foreground">Monthly Payment</p><p>{formatMoney(asset.monthly_lease_payment, currency)}</p></div>}
                     </>
                   )}
                   {(asset.assigned_to || asset.checked_out_to) && assignedUser && (
@@ -722,7 +730,7 @@ const AssetDetail = () => {
                         <div className="space-y-1 text-sm">
                           <div><span className="text-muted-foreground">Date: </span>{new Date(asset.disposal_date).toLocaleDateString()}</div>
                           <div><span className="text-muted-foreground">Method: </span><span className="capitalize">{asset.disposal_method || '—'}</span></div>
-                          {asset.sale_proceeds > 0 && <div><span className="text-muted-foreground">Sale Proceeds: </span>₹{asset.sale_proceeds.toLocaleString()}</div>}
+                          {asset.sale_proceeds > 0 && <div><span className="text-muted-foreground">Sale Proceeds: </span>{formatMoney(asset.sale_proceeds, currency)}</div>}
                           {asset.disposal_notes && <div><span className="text-muted-foreground">Notes: </span>{asset.disposal_notes}</div>}
                         </div>
                       </div>
@@ -868,7 +876,7 @@ const AssetDetail = () => {
                       </div>
                     )}
                     
-                    <div className="grid grid-cols-2 gap-4">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                       <div>
                         <p className="text-sm text-muted-foreground">Start Date</p>
                         <p className="font-medium">
@@ -882,7 +890,7 @@ const AssetDetail = () => {
                         </p>
                       </div>
                       {asset.warranty_provider && (
-                        <div className="col-span-2">
+                        <div className="sm:col-span-2">
                           <p className="text-sm text-muted-foreground">Warranty Provider</p>
                           <p className="font-medium">{asset.warranty_provider}</p>
                         </div>
@@ -916,7 +924,7 @@ const AssetDetail = () => {
                   </div>
                 ) : (
                   <div className="space-y-6">
-                    <div className="grid grid-cols-3 gap-4">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                       <Card>
                         <CardContent className="pt-6">
                           <p className="text-sm text-muted-foreground mb-2">Purchase Price</p>
@@ -937,7 +945,7 @@ const AssetDetail = () => {
                       </Card>
                     </div>
                     
-                    <div className="grid grid-cols-2 gap-4 p-4 border rounded-lg bg-muted/50">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 p-4 border rounded-lg bg-muted/50">
                       <div>
                         <p className="text-sm text-muted-foreground">Depreciation Method</p>
                         <p className="font-medium capitalize">{(depreciation.depreciation_method || 'none').replace('_', ' ')}</p>
@@ -1063,7 +1071,7 @@ const AssetDetail = () => {
               </CardHeader>
               <CardContent>
                 <div className="flex flex-col items-center gap-6 py-4">
-                  <div className="p-6 bg-white border-2 border-slate-200 rounded-2xl shadow-sm">
+                  <div className="qr-surface p-6 bg-white border-2 border-slate-200 rounded-2xl shadow-sm">
                     <QRCodeSVG
                       id="asset-qr-code"
                       value={`${window.location.origin}/assets/${asset.id}`}
@@ -1185,11 +1193,11 @@ const AssetDetail = () => {
                           </div>
                         </div>
                         <div className="flex gap-2">
-                          <button onClick={() => handleDocDownload(doc.id, doc.filename)} className="p-2 text-blue-600 hover:bg-blue-50 rounded-lg">
+                          <button aria-label="Download document" onClick={() => handleDocDownload(doc.id, doc.filename)} className="p-2 text-blue-600 hover:bg-blue-50 rounded-lg">
                             <Download className="h-4 w-4" />
                           </button>
                           {canManage && (
-                            <button onClick={() => handleDocDelete(doc.id)} className="p-2 text-red-500 hover:bg-red-50 rounded-lg">
+                            <button aria-label="Delete document" onClick={() => handleDocDelete(doc.id)} className="p-2 text-red-500 hover:bg-red-50 rounded-lg">
                               <Trash2 className="h-4 w-4" />
                             </button>
                           )}
@@ -1242,15 +1250,15 @@ const AssetDetail = () => {
                                 {!isExpired && !isExpiring && <span className="text-xs px-2 py-0.5 bg-green-100 text-green-700 rounded-full">Active</span>}
                               </div>
                               {c.contract_number && <p className="text-sm text-slate-500">Contract #: {c.contract_number}</p>}
-                              <div className="grid grid-cols-3 gap-3 mt-2 text-sm">
+                              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-2 text-sm">
                                 <div><span className="text-slate-400 text-xs">Start</span><p>{new Date(c.start_date).toLocaleDateString()}</p></div>
                                 <div><span className="text-slate-400 text-xs">End</span><p>{new Date(c.end_date).toLocaleDateString()}</p></div>
-                                <div><span className="text-slate-400 text-xs">Annual Cost</span><p>₹{c.annual_cost.toLocaleString()}</p></div>
+                                <div><span className="text-slate-400 text-xs">Annual Cost</span><p>{formatMoney(c.annual_cost, currency)}</p></div>
                               </div>
                               {c.notes && <p className="text-xs text-slate-500 mt-2">{c.notes}</p>}
                             </div>
                             {canManage && (
-                              <button onClick={() => handleDeleteAMC(c.id)} className="ml-3 p-2 text-red-500 hover:bg-red-100 rounded-lg">
+                              <button aria-label="Delete AMC contract" onClick={() => handleDeleteAMC(c.id)} className="ml-3 p-2 text-red-500 hover:bg-red-100 rounded-lg">
                                 <Trash2 className="h-4 w-4" />
                               </button>
                             )}
@@ -1424,7 +1432,7 @@ const AssetDetail = () => {
           </DialogHeader>
           <div className="space-y-4 py-2">
             <div>
-              <Label htmlFor="complete_cost">Cost (₹)</Label>
+              <Label htmlFor="complete_cost">Cost ({currency})</Label>
               <Input
                 id="complete_cost"
                 type="number"
@@ -1539,7 +1547,7 @@ const AssetDetail = () => {
               <Label>Contract Number</Label>
               <input value={amcForm.contract_number} onChange={e => setAmcForm({...amcForm, contract_number: e.target.value})} placeholder="e.g. AMC/2024/001" className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm" />
             </div>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <Label>Start Date *</Label>
                 <input type="date" value={amcForm.start_date} onChange={e => setAmcForm({...amcForm, start_date: e.target.value})} className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm" />
@@ -1549,9 +1557,9 @@ const AssetDetail = () => {
                 <input type="date" value={amcForm.end_date} onChange={e => setAmcForm({...amcForm, end_date: e.target.value})} className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm" />
               </div>
             </div>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <Label>Annual Cost (₹)</Label>
+                <Label>Annual Cost ({currency})</Label>
                 <input type="number" min="0" value={amcForm.annual_cost} onChange={e => setAmcForm({...amcForm, annual_cost: parseFloat(e.target.value) || 0})} className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm" />
               </div>
               <div>
@@ -1613,7 +1621,7 @@ const AssetDetail = () => {
             </div>
             {disposeForm.disposal_method === 'sold' && (
               <div>
-                <Label>Sale Proceeds (₹)</Label>
+                <Label>Sale Proceeds ({currency})</Label>
                 <input type="number" min="0" value={disposeForm.sale_proceeds} onChange={e => setDisposeForm({...disposeForm, sale_proceeds: parseFloat(e.target.value) || 0})} className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm" />
               </div>
             )}

@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useSubmitGuard } from '../lib/useSubmitGuard';
 import axios from 'axios';
 import { useAuth } from '../contexts/AuthContext';
 import DashboardLayout from '../components/DashboardLayout';
@@ -10,7 +11,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Di
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../components/ui/select';
 import { Label } from '../components/ui/label';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table';
-import { Users as UsersIcon, Plus, Trash2, Mail, Copy, Check, Package, KeyRound, Upload, UserMinus, AlertTriangle, RefreshCw } from 'lucide-react';
+import { Users as UsersIcon, Plus, Trash2, Mail, Copy, Check, Package, KeyRound, Upload, UserMinus, AlertTriangle, RefreshCw, AtSign } from 'lucide-react';
 import { toast } from 'sonner';
 import { EmployeeAssetsDialog } from '../components/EmployeeAssetsDialog';
 import { OffboardDialog } from '../components/OffboardDialog';
@@ -42,6 +43,10 @@ const Users = () => {
   const [importTenantId, setImportTenantId] = useState('');
   const [importing, setImporting] = useState(false);
   const [importResult, setImportResult] = useState(null);
+
+  const [emailFor, setEmailFor] = useState(null);
+  const [newEmail, setNewEmail] = useState('');
+  const [emailSaving, setEmailSaving] = useState(false);
 
   const [passwordFor, setPasswordFor] = useState(null);
   const [newPassword, setNewPassword] = useState('');
@@ -99,7 +104,7 @@ const Users = () => {
     }
   };
 
-  const handleCreate = async (e) => {
+  const [handleCreate, handleCreateBusy] = useSubmitGuard(async (e) => {
     e.preventDefault();
     try {
       const payload = {
@@ -118,11 +123,11 @@ const Users = () => {
     } catch (error) {
       toast.error(error.response?.data?.detail || 'Failed to add employee');
     }
-  };
+  });
 
   const [resendingId, setResendingId] = useState(null);
 
-  const handleResendInvite = async (inv) => {
+  const [handleResendInvite, handleResendInviteBusy] = useSubmitGuard(async (inv) => {
     setResendingId(inv.id);
     try {
       const res = await axios.post(`${API}/auth/invites/${inv.id}/resend`);
@@ -137,9 +142,9 @@ const Users = () => {
     } finally {
       setResendingId(null);
     }
-  };
+  });
 
-  const handleInvite = async (e) => {
+  const [handleInvite, handleInviteBusy] = useSubmitGuard(async (e) => {
     e.preventDefault();
     setInviteSending(true);
     try {
@@ -156,9 +161,9 @@ const Users = () => {
     } finally {
       setInviteSending(false);
     }
-  };
+  });
 
-  const handleImport = async () => {
+  const [handleImport, handleImportBusy] = useSubmitGuard(async () => {
     if (!importFile) { toast.error('Please select a file'); return; }
     if (user.role === 'super_admin' && !importTenantId) { toast.error('Please select a tenant'); return; }
     setImporting(true);
@@ -177,7 +182,7 @@ const Users = () => {
     } finally {
       setImporting(false);
     }
-  };
+  });
 
   const downloadImportTemplate = async () => {
     try {
@@ -205,7 +210,7 @@ const Users = () => {
     setResetLink('');
   };
 
-  const handleSetPassword = async (e) => {
+  const [handleSetPassword, handleSetPasswordBusy] = useSubmitGuard(async (e) => {
     e.preventDefault();
     if (newPassword !== confirmPassword) { toast.error('Passwords do not match'); return; }
     setPasswordSaving(true);
@@ -219,9 +224,9 @@ const Users = () => {
     } finally {
       setPasswordSaving(false);
     }
-  };
+  });
 
-  const handleSendResetLink = async () => {
+  const [handleSendResetLink, handleSendResetLinkBusy] = useSubmitGuard(async () => {
     setPasswordSaving(true);
     try {
       const res = await axios.post(`${API}/users/${passwordFor.id}/password-reset-link`);
@@ -233,9 +238,40 @@ const Users = () => {
     } finally {
       setPasswordSaving(false);
     }
+  });
+
+  const openEmailDialog = (u) => {
+    setEmailFor(u);
+    setNewEmail(u.email || '');
   };
 
-  const canManagePassword = (u) => {
+  const closeEmailDialog = () => {
+    setEmailFor(null);
+    setNewEmail('');
+  };
+
+  const [handleChangeEmail, handleChangeEmailBusy] = useSubmitGuard(async (e) => {
+    e.preventDefault();
+    const trimmed = newEmail.trim();
+    if (trimmed === emailFor.email) { toast.error("This is already the user's email address"); return; }
+    setEmailSaving(true);
+    try {
+      await axios.put(`${API}/users/${emailFor.id}/email`, { email: trimmed });
+      toast.success(`Email updated to ${trimmed}`);
+      if (emailFor.id === user.id) {
+        toast.info('That was your own account. Sign in with the new address next time.');
+      }
+      closeEmailDialog();
+      fetchData();
+    } catch (error) {
+      toast.error(error.response?.data?.detail || 'Failed to update email');
+    } finally {
+      setEmailSaving(false);
+    }
+  });
+
+  // Same rule the backend applies: admins manage their own account and any non-admin in their tenant
+  const canManageAccount = (u) => {
     if (user.role === 'super_admin') return true;
     if (user.role !== 'tenant_admin') return false;
     return u.id === user.id || (u.role !== 'tenant_admin' && u.role !== 'super_admin');
@@ -254,7 +290,7 @@ const Users = () => {
     setDeleteDialogOpen(true);
   };
 
-  const handleDeleteUser = async () => {
+  const [handleDeleteUser, handleDeleteUserBusy] = useSubmitGuard(async () => {
     try {
       await axios.delete(`${API}/users/${userToDelete.id}`);
       toast.success(`Employee "${userToDelete.name}" deleted`);
@@ -264,7 +300,7 @@ const Users = () => {
     } catch (error) {
       toast.error(error.response?.data?.detail || 'Failed to delete employee');
     }
-  };
+  });
 
   // Managers can take assets back from anyone in their tenant except admins (only a super admin offboards those)
   const canOffboard = (u) => {
@@ -295,7 +331,7 @@ const Users = () => {
   return (
     <DashboardLayout>
       <div className="p-6 md:p-8 max-w-7xl mx-auto animate-fade-in" data-testid="users-page">
-        <div className="mb-8 flex items-center justify-between">
+        <div className="mb-8 flex flex-wrap items-center justify-between gap-4">
           <div>
             <h1 className="text-2xl md:text-3xl font-bold font-heading tracking-tight mb-1">
               Employee Management
@@ -385,7 +421,13 @@ const Users = () => {
                           {new Date(u.created_at).toLocaleDateString()}
                         </TableCell>
                         <TableCell className="whitespace-nowrap">
-                          {canManagePassword(u) && (
+                          {canManageAccount(u) && (
+                            <Button size="sm" variant="ghost" className="h-8 text-muted-foreground" onClick={() => openEmailDialog(u)} data-testid={`email-btn-${u.id}`}>
+                              <AtSign className="h-3.5 w-3.5 mr-1.5" />
+                              Email
+                            </Button>
+                          )}
+                          {canManageAccount(u) && (
                             <Button size="sm" variant="ghost" className="h-8 text-muted-foreground" onClick={() => openPasswordDialog(u)} data-testid={`password-btn-${u.id}`}>
                               <KeyRound className="h-3.5 w-3.5 mr-1.5" />
                               Password
@@ -442,7 +484,7 @@ const Users = () => {
                           {new Date(inv.expires_at).toLocaleDateString()}
                         </TableCell>
                         <TableCell className="text-right">
-                          <Button size="sm" variant="outline" disabled={resendingId === inv.id} onClick={() => handleResendInvite(inv)}>
+                          <Button size="sm" variant="outline" disabled={(resendingId === inv.id) || handleResendInviteBusy} onClick={() => handleResendInvite(inv)}>
                             <RefreshCw className={`h-3.5 w-3.5 mr-1.5 ${resendingId === inv.id ? 'animate-spin' : ''}`} />
                             Resend
                           </Button>
@@ -532,7 +574,7 @@ const Users = () => {
               </div>
               <DialogFooter>
                 <Button type="button" variant="outline" onClick={() => setInviteDialogOpen(false)}>Cancel</Button>
-                <Button type="submit" disabled={inviteSending}>
+                <Button type="submit" disabled={(inviteSending) || handleInviteBusy}>
                   <Mail className="h-4 w-4 mr-2" />
                   {inviteSending ? 'Sending...' : 'Send Invite'}
                 </Button>
@@ -597,10 +639,43 @@ const Users = () => {
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setImportDialogOpen(false)}>Close</Button>
-            <Button onClick={handleImport} disabled={importing || !importFile} data-testid="import-users-submit">
+            <Button onClick={handleImport} disabled={(importing || !importFile) || handleImportBusy} data-testid="import-users-submit">
               {importing ? 'Importing...' : 'Import'}
             </Button>
           </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Change Email Dialog */}
+      <Dialog open={!!emailFor} onOpenChange={(open) => { if (!open) closeEmailDialog(); }}>
+        <DialogContent className="max-w-md" data-testid="email-dialog">
+          <DialogHeader>
+            <DialogTitle>Change Email</DialogTitle>
+            <DialogDescription>
+              This is the address {emailFor?.name} signs in with.
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleChangeEmail} className="space-y-4">
+            <div>
+              <Label htmlFor="current-email">Current Email</Label>
+              <Input id="current-email" value={emailFor?.email || ''} readOnly disabled className="bg-muted/50" />
+            </div>
+            <div>
+              <Label htmlFor="new-email">New Email</Label>
+              <Input id="new-email" type="email" value={newEmail} onChange={(e) => setNewEmail(e.target.value)} autoComplete="off" required data-testid="new-email-input" />
+            </div>
+            <div className="flex gap-2 p-3 rounded-lg bg-amber-500/10 border border-amber-500/20 text-xs text-amber-800 dark:text-amber-300">
+              <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
+              <span>Their password stays the same, but they must sign in with the new address. Any password reset link already sent to the old address will stop working.</span>
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={closeEmailDialog}>Cancel</Button>
+              <Button type="submit" disabled={(emailSaving || !newEmail.trim()) || handleChangeEmailBusy} data-testid="save-email-btn">
+                <AtSign className="h-4 w-4 mr-2" />
+                {emailSaving ? 'Saving...' : 'Save Email'}
+              </Button>
+            </DialogFooter>
+          </form>
         </DialogContent>
       </Dialog>
 
@@ -623,14 +698,14 @@ const Users = () => {
               <Label htmlFor="confirm-password">Confirm Password</Label>
               <Input id="confirm-password" type="password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} autoComplete="new-password" required data-testid="confirm-password-input" />
             </div>
-            <Button type="submit" disabled={passwordSaving || !newPassword} className="w-full" data-testid="save-password-btn">
+            <Button type="submit" disabled={(passwordSaving || !newPassword) || handleSetPasswordBusy} className="w-full" data-testid="save-password-btn">
               <KeyRound className="h-4 w-4 mr-2" />
               {passwordSaving ? 'Saving...' : 'Save Password'}
             </Button>
           </form>
           <div className="border-t pt-4 space-y-3">
             <p className="text-sm text-muted-foreground">Or let the employee choose their own password:</p>
-            <Button type="button" variant="outline" className="w-full" onClick={handleSendResetLink} disabled={passwordSaving} data-testid="send-reset-link-btn">
+            <Button type="button" variant="outline" className="w-full" onClick={handleSendResetLink} disabled={(passwordSaving) || handleSendResetLinkBusy} data-testid="send-reset-link-btn">
               <Mail className="h-4 w-4 mr-2" />
               Send Reset Link
             </Button>
@@ -654,7 +729,7 @@ const Users = () => {
             <DialogDescription>Add a new employee to the system</DialogDescription>
           </DialogHeader>
           <form onSubmit={handleCreate} className="space-y-4">
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <Label htmlFor="first-name">First Name</Label>
                 <Input
@@ -760,7 +835,7 @@ const Users = () => {
             </div>
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setDialogOpen(false)}>Cancel</Button>
-              <Button type="submit" data-testid="submit-user-btn">Add Employee</Button>
+              <Button disabled={handleCreateBusy} type="submit" data-testid="submit-user-btn">Add Employee</Button>
             </DialogFooter>
           </form>
         </DialogContent>
@@ -777,7 +852,7 @@ const Users = () => {
           </DialogHeader>
           <DialogFooter>
             <Button variant="outline" onClick={() => setDeleteDialogOpen(false)}>Cancel</Button>
-            <Button variant="destructive" onClick={handleDeleteUser} data-testid="confirm-delete-user-btn">
+            <Button disabled={handleDeleteUserBusy} variant="destructive" onClick={handleDeleteUser} data-testid="confirm-delete-user-btn">
               <Trash2 className="h-4 w-4 mr-2" />
               Delete Employee
             </Button>

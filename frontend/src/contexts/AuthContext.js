@@ -1,5 +1,6 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
 import axios from 'axios';
+import { toast } from 'sonner';
 
 const AuthContext = createContext(null);
 
@@ -10,6 +11,32 @@ export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
   const [token, setToken] = useState(localStorage.getItem('token'));
   const [loading, setLoading] = useState(true);
+  const expiredToastShown = useRef(false);
+
+  // An expired or revoked token makes every call 401: sign out once and send the user to login.
+  useEffect(() => {
+    const id = axios.interceptors.response.use(
+      (res) => res,
+      (error) => {
+        const url = error.config?.url || '';
+        const isAuthCall = url.includes('/auth/login') || url.includes('/auth/forgot') || url.includes('/auth/reset') || url.includes('/auth/qr-login');
+        if (error.response?.status === 401 && !isAuthCall && localStorage.getItem('token')) {
+          if (!expiredToastShown.current) {
+            expiredToastShown.current = true;
+            toast.error('Session expired, please log in again');
+            setTimeout(() => { expiredToastShown.current = false; }, 3000);
+          }
+          setToken(null);
+          setUser(null);
+          localStorage.removeItem('token');
+          localStorage.removeItem('user');
+          delete axios.defaults.headers.common['Authorization'];
+        }
+        return Promise.reject(error);
+      }
+    );
+    return () => axios.interceptors.response.eject(id);
+  }, []);
 
   useEffect(() => {
     // CRITICAL: If returning from OAuth callback, skip the /me check.

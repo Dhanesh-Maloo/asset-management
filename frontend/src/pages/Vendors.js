@@ -4,6 +4,7 @@ import { useAuth } from '../contexts/AuthContext';
 import DashboardLayout from '../components/DashboardLayout';
 import { Card, CardContent } from '../components/ui/card';
 import { toast } from 'sonner';
+import { useSubmitGuard } from '../lib/useSubmitGuard';
 import { Plus, Pencil, Trash2, Building2, X, Globe, Phone, Mail, User } from 'lucide-react';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
@@ -19,19 +20,27 @@ const Vendors = () => {
   const [showForm, setShowForm] = useState(false);
   const [editId, setEditId] = useState(null);
   const [form, setForm] = useState(emptyForm);
-  const [saving, setSaving] = useState(false);
+  const [tenants, setTenants] = useState([]);
+  const [loadError, setLoadError] = useState(false);
   const [search, setSearch] = useState('');
   const [deleteId, setDeleteId] = useState(null);
 
   const canEdit = ['super_admin', 'tenant_admin', 'asset_manager'].includes(user?.role);
 
-  useEffect(() => { fetchVendors(); }, []);
+  useEffect(() => {
+    fetchVendors();
+    if (user?.role === 'super_admin') {
+      axios.get(`${API}/tenants`).then(r => setTenants(r.data)).catch(() => {});
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const fetchVendors = async () => {
     try {
       const res = await axios.get(`${API}/vendors`);
       setVendors(res.data);
-    } catch { toast.error('Failed to load vendors'); }
+      setLoadError(false);
+    } catch { setLoadError(true); toast.error('Failed to load vendors'); }
     finally { setLoading(false); }
   };
 
@@ -47,10 +56,9 @@ const Vendors = () => {
     setShowForm(true);
   };
 
-  const saveVendor = async (e) => {
-    e.preventDefault();
+  const [saveVendor, saving] = useSubmitGuard(async (e) => {
     if (!form.name.trim()) { toast.error('Name is required'); return; }
-    setSaving(true);
+    if (!editId && user?.role === 'super_admin' && !form.tenant_id) { toast.error('Please choose a company'); return; }
     try {
       if (editId) {
         const { tenant_id, ...payload } = form;
@@ -63,8 +71,7 @@ const Vendors = () => {
       setShowForm(false);
       fetchVendors();
     } catch (e) { toast.error(e.response?.data?.detail || 'Save failed'); }
-    finally { setSaving(false); }
-  };
+  });
 
   const confirmDelete = async () => {
     try {
@@ -84,7 +91,7 @@ const Vendors = () => {
   return (
     <DashboardLayout>
       <div className="p-6 md:p-10 max-w-6xl mx-auto">
-        <div className="flex items-center justify-between mb-6">
+        <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
           <div>
             <h1 className="text-2xl md:text-3xl font-bold font-heading tracking-tight">Vendor Management</h1>
             <p className="text-slate-500 mt-1">Track suppliers, vendors, and their contact details</p>
@@ -123,6 +130,11 @@ const Vendors = () => {
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             {[...Array(6)].map((_, i) => <div key={i} className="h-40 shimmer rounded-lg"></div>)}
           </div>
+        ) : loadError ? (
+          <Card><CardContent className="py-16 text-center">
+            <p className="text-slate-500 mb-3">Couldn't load vendors.</p>
+            <button onClick={fetchVendors} className="text-primary hover:underline text-sm">Retry</button>
+          </CardContent></Card>
         ) : filtered.length === 0 ? (
           <Card><CardContent className="py-16 text-center">
             <Building2 className="h-12 w-12 mx-auto text-slate-300 mb-3" />
@@ -148,7 +160,7 @@ const Vendors = () => {
                     </div>
                     {canEdit && (
                       <div className="flex gap-1">
-                        <button onClick={() => openEdit(v)} className="p-1.5 hover:bg-muted rounded text-slate-400 hover:text-slate-700"><Pencil className="h-3.5 w-3.5" /></button>
+                        <button aria-label="Edit vendor" onClick={() => openEdit(v)} className="p-1.5 hover:bg-muted rounded text-slate-400 hover:text-slate-700"><Pencil className="h-3.5 w-3.5" /></button>
                         {['super_admin', 'tenant_admin'].includes(user?.role) && <button aria-label="Delete vendor" onClick={() => setDeleteId(v.id)} className="p-1.5 hover:bg-destructive/10 rounded-md text-muted-foreground hover:text-destructive"><Trash2 className="h-3.5 w-3.5" /></button>}
                       </div>
                     )}
@@ -172,11 +184,21 @@ const Vendors = () => {
             <div className="bg-white rounded-xl shadow-xl w-full max-w-lg max-h-[90vh] overflow-y-auto">
               <div className="flex items-center justify-between p-5 border-b sticky top-0 bg-white">
                 <h2 className="font-semibold text-lg">{editId ? 'Edit Vendor' : 'Add Vendor'}</h2>
-                <button onClick={() => setShowForm(false)}><X className="h-5 w-5 text-slate-400" /></button>
+                <button aria-label="Close" onClick={() => setShowForm(false)}><X className="h-5 w-5 text-slate-400" /></button>
               </div>
               <form onSubmit={saveVendor} className="p-5 space-y-4">
-                <div className="grid grid-cols-2 gap-4">
-                  <div className="col-span-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  {user?.role === 'super_admin' && !editId && (
+                    <div className="sm:col-span-2">
+                      <label htmlFor="company" className="block text-sm font-medium text-slate-700 mb-1">Company *</label>
+                      <select id="company" required value={form.tenant_id} onChange={e => setForm({ ...form, tenant_id: e.target.value })}
+                        className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/40">
+                        <option value="">Select company</option>
+                        {tenants.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
+                      </select>
+                    </div>
+                  )}
+                  <div className="sm:col-span-2">
                     <label className="block text-sm font-medium text-slate-700 mb-1">Vendor Name *</label>
                     <input value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} required
                       className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/40" placeholder="e.g. Dell Technologies" />
@@ -204,12 +226,12 @@ const Vendors = () => {
                     <input value={form.phone} onChange={e => setForm({ ...form, phone: e.target.value })}
                       className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/40" placeholder="+91 98765 43210" />
                   </div>
-                  <div className="col-span-2">
+                  <div className="sm:col-span-2">
                     <label className="block text-sm font-medium text-slate-700 mb-1">Website</label>
                     <input value={form.website} onChange={e => setForm({ ...form, website: e.target.value })}
                       className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/40" placeholder="https://example.com" />
                   </div>
-                  <div className="col-span-2">
+                  <div className="sm:col-span-2">
                     <label className="block text-sm font-medium text-slate-700 mb-1">Notes</label>
                     <textarea value={form.notes} onChange={e => setForm({ ...form, notes: e.target.value })} rows={2}
                       className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/40"></textarea>

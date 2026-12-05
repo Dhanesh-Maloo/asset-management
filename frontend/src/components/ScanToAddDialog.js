@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { useSubmitGuard } from '../lib/useSubmitGuard';
 import axios from 'axios';
 import { toast } from 'sonner';
 import { ScanLine, Trash2, AlertTriangle, CheckCircle, Camera } from 'lucide-react';
@@ -87,11 +88,10 @@ export function ScanToAddDialog({ open, onOpenChange, products, existingSerials,
     addSerial(serial);
   };
 
-  const handleSave = async () => {
+  const [handleSave, handleSaveBusy] = useSubmitGuard(async () => {
     if (rows.length === 0) return toast.error('Scan at least one serial number');
     if (!shared.product_id) return toast.error('Select a product');
     if (!shared.location.trim()) return toast.error('Location is required');
-    if (!shared.purchase_date) return toast.error('Purchase date is required');
 
     setSaving(true);
     try {
@@ -120,7 +120,7 @@ export function ScanToAddDialog({ open, onOpenChange, products, existingSerials,
     } finally {
       setSaving(false);
     }
-  };
+  });
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -136,7 +136,7 @@ export function ScanToAddDialog({ open, onOpenChange, products, existingSerials,
           </DialogDescription>
         </DialogHeader>
 
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div className="col-span-2">
             <Label>Product *</Label>
             <Select value={shared.product_id} onValueChange={(v) => { setShared({ ...shared, product_id: v }); refocus(); }}>
@@ -153,7 +153,7 @@ export function ScanToAddDialog({ open, onOpenChange, products, existingSerials,
             <Input value={shared.location} onChange={(e) => setShared({ ...shared, location: e.target.value })} placeholder="Warehouse, Rack A" maxLength={200} />
           </div>
           <div>
-            <Label>Purchase Date *</Label>
+            <Label>Purchase Date</Label>
             <Input type="date" value={shared.purchase_date} onChange={(e) => setShared({ ...shared, purchase_date: e.target.value })} />
           </div>
           <div>
@@ -242,7 +242,7 @@ export function ScanToAddDialog({ open, onOpenChange, products, existingSerials,
 
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>Close</Button>
-          <Button onClick={handleSave} disabled={saving || rows.length === 0} data-testid="scan-save-btn">
+          <Button onClick={handleSave} disabled={(saving || rows.length === 0) || handleSaveBusy} data-testid="scan-save-btn">
             {saving ? 'Adding…' : `Add ${rows.length || ''} asset${rows.length === 1 ? '' : 's'}`}
           </Button>
         </DialogFooter>

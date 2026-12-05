@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useSubmitGuard } from '../lib/useSubmitGuard';
 import axios from 'axios';
 import { cachedGet } from '../lib/cache';
 import { fetchAllPages } from '../lib/fetchAllPages';
@@ -24,6 +25,12 @@ import { LabelPhotoDialog } from '../components/LabelPhotoDialog';
 import { MasterQRDialog } from '../components/MasterQRDialog';
 import { parseScannedValue } from '../lib/scanParse';
 import { toast } from 'sonner';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { QRCodeSVG } from 'qrcode.react';
+import { useTenant } from '../contexts/TenantContext';
+
+// Escape text before it goes into the print window's HTML (asset names/locations are user input)
+const esc = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 
 // Same params as the Products page, so both pages share one cached product list
 const PRODUCTS_PARAMS = { limit: 500 };
@@ -33,6 +40,7 @@ const API = `${BACKEND_URL}/api`;
 
 const Assets = () => {
   const { user } = useAuth();
+  const { tenantBranding } = useTenant();
   const navigate = useNavigate();
   const [assets, setAssets] = useState([]);
   const [products, setProducts] = useState({});
@@ -150,7 +158,7 @@ const Assets = () => {
     ]);
   };
 
-  const handleAssign = async () => {
+  const [handleAssign, handleAssignBusy] = useSubmitGuard(async () => {
     if (!assignUserId) {
       toast.error('Please select a user');
       return;
@@ -167,7 +175,7 @@ const Assets = () => {
     } catch (error) {
       toast.error('Failed to assign asset');
     }
-  };
+  });
 
   const handleExportCSV = async () => {
     try {
@@ -213,7 +221,7 @@ const Assets = () => {
     ]);
   };
 
-  const handleImport = async () => {
+  const [handleImport, handleImportBusy] = useSubmitGuard(async () => {
     if (!importFile) { toast.error('Please select a file'); return; }
     setImporting(true);
     setImportResult(null);
@@ -221,8 +229,8 @@ const Assets = () => {
       const formData = new FormData();
       formData.append('file', importFile);
       const res = await axios.post(`${API}/assets/import`, formData);
-      const { created, skipped, errors } = res.data;
-      setImportResult({ created, skipped, errors });
+      const { created, assigned, skipped, errors, warnings } = res.data;
+      setImportResult({ created, assigned, skipped, errors, warnings });
       toast.success(`${created} asset(s) imported`);
       fetchData();
     } catch (e) {
@@ -230,7 +238,7 @@ const Assets = () => {
     } finally {
       setImporting(false);
     }
-  };
+  });
 
   const downloadTemplate = async () => {
     try {
@@ -247,22 +255,22 @@ const Assets = () => {
     const selectedAssets = assets.filter(a => selectedIds.includes(a.id));
     if (selectedAssets.length === 0) return;
     const printWindow = window.open('', '_blank');
+    if (!printWindow) { toast.error('Allow pop-ups to print labels'); return; }
+    const brand = tenantBranding?.company_name || 'Ownix';
     const labelsHtml = selectedAssets.map(a => {
       const productName = products[a.product_id]?.name || 'Unknown';
       const qrValue = `${window.location.origin}/assets/${a.id}`;
       return `
         <div class="label">
-          <div class="header">Asset Management</div>
+          <div class="header">${esc(brand)}</div>
           <div class="body">
-            <div class="qr-placeholder" data-value="${qrValue}" data-tag="${a.asset_tag}">
-              <img src="https://api.qrserver.com/v1/create-qr-code/?size=80x80&data=${encodeURIComponent(qrValue)}" width="80" height="80" />
-            </div>
+            <div class="qr-placeholder">${renderToStaticMarkup(<QRCodeSVG value={qrValue} size={80} includeMargin />)}</div>
             <div class="info">
-              <div class="asset-tag">${a.asset_tag}</div>
-              <div class="product-name">${productName}</div>
+              <div class="asset-tag">${esc(a.asset_tag)}</div>
+              <div class="product-name">${esc(productName)}</div>
               <hr />
-              ${a.location ? `<div class="row"><span class="lbl">Location</span><span>${a.location}</span></div>` : ''}
-              <div class="serial">S/N: ${a.serial_number}</div>
+              ${a.location ? `<div class="row"><span class="lbl">Location</span><span>${esc(a.location)}</span></div>` : ''}
+              <div class="serial">S/N: ${esc(a.serial_number)}</div>
             </div>
           </div>
         </div>`;
@@ -359,14 +367,10 @@ const Assets = () => {
     }
   };
 
-  const handleAddAsset = async (e) => {
+  const [handleAddAsset, handleAddAssetBusy] = useSubmitGuard(async (e) => {
     e.preventDefault();
     if (!assetForm.location.trim()) {
       toast.error('Location is required');
-      return;
-    }
-    if (!assetForm.purchase_date) {
-      toast.error('Purchase date is required');
       return;
     }
     try {
@@ -383,7 +387,7 @@ const Assets = () => {
     } catch (error) {
       toast.error(error.response?.data?.detail || 'Failed to add asset');
     }
-  };
+  });
 
   const getStatusBadge = (status) => {
     const statusConfig = {
@@ -424,7 +428,7 @@ const Assets = () => {
   const toggleSelect = (id) => setSelectedIds(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]);
   const toggleAll = () => setSelectedIds(prev => prev.length === assets.length ? [] : assets.map(a => a.id));
 
-  const handleBulkUpdate = async () => {
+  const [handleBulkUpdate, handleBulkUpdateBusy] = useSubmitGuard(async () => {
     if (!bulkStatus && !bulkLocation) { toast.error('Select at least one field to update'); return; }
     setBulkSaving(true);
     try {
@@ -440,12 +444,12 @@ const Assets = () => {
       fetchData();
     } catch (e) { toast.error(e.response?.data?.detail || 'Bulk update failed'); }
     finally { setBulkSaving(false); }
-  };
+  });
 
   const selectedAssetsForDispatch = assets.filter(a => selectedIds.includes(a.id));
   const allSelectedAvailable = selectedAssetsForDispatch.length > 0 && selectedAssetsForDispatch.every(a => a.status === 'available');
 
-  const handleBulkDispatch = async () => {
+  const [handleBulkDispatch, handleBulkDispatchBusy] = useSubmitGuard(async () => {
     if (!bulkDispatchUserId) { toast.error('Select a recipient'); return; }
     setBulkDispatching(true);
     try {
@@ -465,7 +469,7 @@ const Assets = () => {
       fetchData();
     } catch (e) { toast.error(e.response?.data?.detail || 'Dispatch failed'); }
     finally { setBulkDispatching(false); }
-  };
+  });
 
   return (
     <DashboardLayout>
@@ -831,7 +835,7 @@ const Assets = () => {
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setDialogOpen(false)}>Cancel</Button>
-            <Button onClick={handleAssign} data-testid="confirm-assign-btn">Assign</Button>
+            <Button disabled={handleAssignBusy} onClick={handleAssign} data-testid="confirm-assign-btn">Assign</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -930,8 +934,8 @@ const Assets = () => {
             </div>
             <div className="grid grid-cols-2 gap-4">
               <div>
-                <Label htmlFor="asset-purchase-date">Purchase Date *</Label>
-                <Input id="asset-purchase-date" type="date" value={assetForm.purchase_date} onChange={(e) => setAssetForm({ ...assetForm, purchase_date: e.target.value })} required data-testid="asset-purchase-date-input" />
+                <Label htmlFor="asset-purchase-date">Purchase Date</Label>
+                <Input id="asset-purchase-date" type="date" value={assetForm.purchase_date} onChange={(e) => setAssetForm({ ...assetForm, purchase_date: e.target.value })} data-testid="asset-purchase-date-input" />
               </div>
               <div>
                 <Label htmlFor="asset-expiry-date">Expiry Date</Label>
@@ -1010,7 +1014,7 @@ const Assets = () => {
                       </div>
                     </div>
                     <div>
-                      <Label>Monthly Payment (₹)</Label>
+                      <Label>Monthly Payment ({tenantBranding?.currency || 'INR'})</Label>
                       <Input type="number" min="0" value={assetForm.monthly_lease_payment} onChange={e => setAssetForm({ ...assetForm, monthly_lease_payment: parseFloat(e.target.value) || 0 })} />
                     </div>
                   </div>
@@ -1019,7 +1023,7 @@ const Assets = () => {
             </Collapsible>
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setAddAssetDialogOpen(false)}>Cancel</Button>
-              <Button type="submit" data-testid="submit-asset-btn">Add Asset</Button>
+              <Button disabled={handleAddAssetBusy} type="submit" data-testid="submit-asset-btn">Add Asset</Button>
             </DialogFooter>
           </form>
         </DialogContent>
@@ -1058,7 +1062,7 @@ const Assets = () => {
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setBulkEditOpen(false)}>Cancel</Button>
-            <Button onClick={handleBulkUpdate} disabled={bulkSaving}>
+            <Button onClick={handleBulkUpdate} disabled={(bulkSaving) || handleBulkUpdateBusy}>
               {bulkSaving ? 'Saving...' : 'Apply to All Selected'}
             </Button>
           </DialogFooter>
@@ -1109,7 +1113,7 @@ const Assets = () => {
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setBulkDispatchOpen(false)}>Cancel</Button>
-            <Button onClick={handleBulkDispatch} disabled={bulkDispatching} data-testid="confirm-bulk-dispatch-btn">
+            <Button onClick={handleBulkDispatch} disabled={(bulkDispatching) || handleBulkDispatchBusy} data-testid="confirm-bulk-dispatch-btn">
               {bulkDispatching ? 'Dispatching...' : (bulkDispatchLocation.trim() ? `Dispatch to ${bulkDispatchLocation.trim()}` : 'Confirm Dispatch')}
             </Button>
           </DialogFooter>
@@ -1138,15 +1142,24 @@ const Assets = () => {
             {importResult && (
               <div className={`p-3 rounded-lg text-sm ${importResult.created > 0 ? 'bg-green-50 border border-green-200' : 'bg-slate-50 border border-slate-200'}`}>
                 <p className="font-semibold text-green-700 dark:text-green-400">{importResult.created} asset(s) imported successfully</p>
+                {importResult.assigned > 0 && (
+                  <p className="text-slate-600 mt-1">{importResult.assigned} assigned to employees (no emails sent)</p>
+                )}
                 {importResult.skipped > 0 && (
                   <p className="text-slate-600 mt-1">{importResult.skipped} row(s) skipped</p>
                 )}
                 {importResult.errors?.length > 0 && (
-                  <ul className="mt-2 space-y-0.5">
-                    {importResult.errors.slice(0, 5).map((e, i) => (
+                  <ul className="mt-2 space-y-0.5 max-h-40 overflow-y-auto">
+                    {importResult.errors.map((e, i) => (
                       <li key={i} className="text-xs text-red-600 dark:text-red-400">{e}</li>
                     ))}
-                    {importResult.errors.length > 5 && <li className="text-xs text-slate-500">...and {importResult.errors.length - 5} more</li>}
+                  </ul>
+                )}
+                {importResult.warnings?.length > 0 && (
+                  <ul className="mt-2 space-y-0.5 max-h-40 overflow-y-auto">
+                    {importResult.warnings.map((w, i) => (
+                      <li key={i} className="text-xs text-amber-700 dark:text-amber-400">{w}</li>
+                    ))}
                   </ul>
                 )}
               </div>
@@ -1154,7 +1167,7 @@ const Assets = () => {
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setImportDialogOpen(false)}>Close</Button>
-            <Button onClick={handleImport} disabled={importing || !importFile}>
+            <Button onClick={handleImport} disabled={(importing || !importFile) || handleImportBusy}>
               {importing ? 'Importing...' : 'Import'}
             </Button>
           </DialogFooter>

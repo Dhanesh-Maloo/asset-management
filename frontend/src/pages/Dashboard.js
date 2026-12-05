@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
 import { useAuth } from '../contexts/AuthContext';
+import { useTenant } from '../contexts/TenantContext';
+import { formatMoney } from '../lib/formatMoney';
 import { useNavigate } from 'react-router-dom';
 import DashboardLayout from '../components/DashboardLayout';
 import { useCountUp } from '../hooks/useCountUp';
@@ -35,7 +37,7 @@ const CHART_COLORS = ['#4F46E5', '#818CF8', '#10B981', '#F59E0B', '#EF4444', '#0
 const TICKET_COLORS = ['#F59E0B', '#4F46E5', '#10B981', '#94A3B8'];
 
 const ALL_STAT_CARDS = [
-  'Total Assets', 'Assigned Assets', 'Available Assets', 'Open Tickets', 'Pending Orders',
+  'Total Assets', 'Assigned Assets', 'Available Assets', 'Under Maintenance / Repair', 'In Use / Other', 'Open Tickets', 'Pending Orders',
   'Total Tenants', 'Total Users'
 ];
 
@@ -164,7 +166,9 @@ const chartTooltipStyle = {
 
 const Dashboard = () => {
   const { user } = useAuth();
+  const { currency } = useTenant();
   const navigate = useNavigate();
+  const [statsError, setStatsError] = useState(false);
   const [stats, setStats] = useState({});
   const [charts, setCharts] = useState(null);
   const [attention, setAttention] = useState(null);
@@ -207,8 +211,10 @@ const Dashboard = () => {
     try {
       const response = await axios.get(`${API}/dashboard/stats`);
       setStats(response.data);
+      setStatsError(false);
     } catch (error) {
       console.error('Failed to fetch stats', error);
+      setStatsError(true);
     } finally {
       setLoading(false);
     }
@@ -312,6 +318,8 @@ const Dashboard = () => {
           <div className="relative flex-shrink-0">
             <button
               onClick={() => setShowCustomize(p => !p)}
+              aria-label="Customize dashboard widgets"
+              aria-expanded={showCustomize}
               className="flex items-center gap-2 h-9 px-3 text-sm font-medium text-muted-foreground bg-card border border-border rounded-md hover:border-ring hover:text-foreground transition-colors"
             >
               <Settings className="h-4 w-4" />
@@ -338,6 +346,13 @@ const Dashboard = () => {
             )}
           </div>
         </div>
+
+        {statsError && (
+          <div className="mb-6 flex items-center justify-between gap-3 rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive" role="alert">
+            <span>Couldn't load your dashboard numbers, so they may show as 0.</span>
+            <button onClick={() => { setLoading(true); fetchStats(); fetchCharts(); }} className="font-medium underline">Retry</button>
+          </div>
+        )}
 
         {/* Two-column layout: main content + activity feed */}
         <div className={`grid grid-cols-1 gap-6 items-start ${canSeeActivity ? 'xl:grid-cols-[minmax(0,1fr)_340px]' : ''}`}>
@@ -488,7 +503,7 @@ const Dashboard = () => {
                                 <p className="font-semibold mb-1">{row.name}</p>
                                 <p>{row.value} asset{row.value === 1 ? '' : 's'}</p>
                                 {user?.role !== 'super_admin' && row.total_value > 0 && (
-                                  <p className="text-muted-foreground">Purchase value: {row.total_value.toLocaleString()}</p>
+                                  <p className="text-muted-foreground">Purchase value: {formatMoney(row.total_value, currency)}</p>
                                 )}
                               </div>
                             );

@@ -105,7 +105,7 @@ export const MasterQRDialog = ({ open, onOpenChange, assets, onCreated }) => {
               <DialogDescription>Saved under Master QR Codes in the sidebar. Print it and stick it on the room, shelf or box.</DialogDescription>
             </DialogHeader>
             <div className="flex flex-col items-center gap-2 py-4">
-              <div className="p-4 bg-white border-2 border-slate-200 rounded-2xl">
+              <div className="qr-surface p-4 bg-white border-2 border-slate-200 rounded-2xl">
                 <QRCodeSVG value={masterQrUrl(created.id)} size={180} level="H" includeMargin />
               </div>
               <p className="font-bold text-lg">{created.name}</p>

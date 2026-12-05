@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useSubmitGuard } from '../lib/useSubmitGuard';
 import axios from 'axios';
 import { useAuth } from '../contexts/AuthContext';
 import DashboardLayout from '../components/DashboardLayout';
@@ -10,12 +11,18 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Di
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table';
 import { Building2, Plus, Trash2, Pencil, Users, Laptop, DollarSign } from 'lucide-react';
 import { toast } from 'sonner';
+import { formatMoney } from '../lib/formatMoney';
+import { useTenant } from '../contexts/TenantContext';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../components/ui/select';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
 
 const Departments = () => {
   const { user } = useAuth();
+  const { tenantBranding } = useTenant();
+  const currency = tenantBranding?.currency;
+  const [companies, setCompanies] = useState([]);
   const [departments, setDepartments] = useState([]);
   const [stats, setStats] = useState({});
   const [loading, setLoading] = useState(true);
@@ -24,12 +31,17 @@ const Departments = () => {
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [selectedDept, setSelectedDept] = useState(null);
 
-  const emptyForm = { name: '', description: '', budget: 0 };
+  const emptyForm = { name: '', description: '', budget: 0, tenant_id: '' };
   const [form, setForm] = useState(emptyForm);
 
   const canManage = ['super_admin', 'tenant_admin'].includes(user?.role);
 
   useEffect(() => { fetchDepartments(); }, []);
+  useEffect(() => {
+    if (user?.role === 'super_admin') {
+      axios.get(`${API}/tenants`).then((r) => setCompanies(r.data)).catch(() => {});
+    }
+  }, [user?.role]);
 
   const fetchDepartments = async () => {
     try {
@@ -51,12 +63,17 @@ const Departments = () => {
     }
   };
 
-  const handleCreate = async (e) => {
+  const [handleCreate, handleCreateBusy] = useSubmitGuard(async (e) => {
     e.preventDefault();
+    const tenantId = user.tenant_id || form.tenant_id;
+    if (!tenantId) {
+      toast.error('Please select a company');
+      return;
+    }
     try {
       await axios.post(`${API}/departments`, {
         ...form,
-        tenant_id: user.tenant_id || 'default',
+        tenant_id: tenantId,
         budget: parseFloat(form.budget) || 0,
       });
       toast.success('Department created');
@@ -66,9 +83,9 @@ const Departments = () => {
     } catch (err) {
       toast.error(err.response?.data?.detail || 'Failed to create department');
     }
-  };
+  });
 
-  const handleEdit = async (e) => {
+  const [handleEdit, handleEditBusy] = useSubmitGuard(async (e) => {
     e.preventDefault();
     try {
       await axios.patch(`${API}/departments/${selectedDept.id}`, {
@@ -82,9 +99,9 @@ const Departments = () => {
     } catch (err) {
       toast.error(err.response?.data?.detail || 'Failed to update department');
     }
-  };
+  });
 
-  const handleDelete = async () => {
+  const [handleDelete, handleDeleteBusy] = useSubmitGuard(async () => {
     try {
       await axios.delete(`${API}/departments/${selectedDept.id}`);
       toast.success('Department deleted');
@@ -93,7 +110,7 @@ const Departments = () => {
     } catch (err) {
       toast.error(err.response?.data?.detail || 'Failed to delete department');
     }
-  };
+  });
 
   const openEdit = (dept) => {
     setSelectedDept(dept);
@@ -109,7 +126,7 @@ const Departments = () => {
   return (
     <DashboardLayout>
       <div className="p-6 md:p-8 max-w-7xl mx-auto animate-fade-in">
-        <div className="mb-8 flex items-center justify-between">
+        <div className="mb-8 flex flex-wrap items-center justify-between gap-4">
           <div>
             <h1 className="text-2xl md:text-3xl font-bold font-heading tracking-tight mb-1">Departments</h1>
             <p className="text-sm text-muted-foreground">Manage cost centers and group assets by department</p>
@@ -146,7 +163,7 @@ const Departments = () => {
               <div className="bg-emerald-500/10 p-3 rounded-md"><DollarSign className="h-6 w-6 text-emerald-600 dark:text-emerald-400" /></div>
               <div>
                 <p className="text-sm text-muted-foreground">Total Asset Value</p>
-                <p className="text-2xl font-bold">${Object.values(stats).reduce((s, v) => s + (v.total_asset_value || 0), 0).toLocaleString()}</p>
+                <p className="text-2xl font-bold">{formatMoney(Object.values(stats).reduce((s, v) => s + (v.total_asset_value || 0), 0), currency)}</p>
               </div>
             </CardContent>
           </Card>
@@ -187,7 +204,7 @@ const Departments = () => {
                           <TableCell className="font-semibold">{d.name}</TableCell>
                           {user?.role === 'super_admin' && <TableCell className="text-sm">{d.tenant_name || '—'}</TableCell>}
                           <TableCell className="text-muted-foreground text-sm">{d.description || '—'}</TableCell>
-                          <TableCell>${(d.budget || 0).toLocaleString()}</TableCell>
+                          <TableCell>{formatMoney(d.budget || 0, currency)}</TableCell>
                           <TableCell>
                             <span className="flex items-center gap-1">
                               <Laptop className="h-3.5 w-3.5 text-muted-foreground" />
@@ -201,15 +218,15 @@ const Departments = () => {
                             </span>
                           </TableCell>
                           <TableCell className="font-medium text-green-700 dark:text-green-400">
-                            ${(s.total_asset_value || 0).toLocaleString()}
+                            {formatMoney(s.total_asset_value || 0, currency)}
                           </TableCell>
                           {canManage && (
                             <TableCell>
                               <div className="flex gap-2">
-                                <Button size="sm" variant="outline" onClick={() => openEdit(d)}>
+                                <Button size="sm" variant="outline" aria-label="Edit department" onClick={() => openEdit(d)}>
                                   <Pencil className="h-3.5 w-3.5" />
                                 </Button>
-                                <Button size="sm" variant="destructive" onClick={() => openDelete(d)}>
+                                <Button size="sm" variant="destructive" aria-label="Delete department" onClick={() => openDelete(d)}>
                                   <Trash2 className="h-3.5 w-3.5" />
                                 </Button>
                               </div>
@@ -234,6 +251,17 @@ const Departments = () => {
             <DialogDescription>Create a new cost center or department</DialogDescription>
           </DialogHeader>
           <form onSubmit={handleCreate} className="space-y-4">
+            {user?.role === 'super_admin' && !user?.tenant_id && (
+              <div>
+                <Label>Company *</Label>
+                <Select value={form.tenant_id} onValueChange={(v) => setForm({ ...form, tenant_id: v })}>
+                  <SelectTrigger><SelectValue placeholder="Select company" /></SelectTrigger>
+                  <SelectContent>
+                    {companies.map((c) => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
             <div>
               <Label>Name *</Label>
               <Input value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} placeholder="e.g. Finance, IT, HR" required />
@@ -243,12 +271,12 @@ const Departments = () => {
               <Input value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} placeholder="Optional description" />
             </div>
             <div>
-              <Label>Annual Budget ($)</Label>
+              <Label>Annual Budget ({currency || 'INR'})</Label>
               <Input type="number" min="0" step="0.01" value={form.budget} onChange={e => setForm({ ...form, budget: e.target.value })} />
             </div>
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setCreateOpen(false)}>Cancel</Button>
-              <Button type="submit">Create</Button>
+              <Button disabled={handleCreateBusy} type="submit">Create</Button>
             </DialogFooter>
           </form>
         </DialogContent>
@@ -270,12 +298,12 @@ const Departments = () => {
               <Input value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} />
             </div>
             <div>
-              <Label>Annual Budget ($)</Label>
+              <Label>Annual Budget ({currency || 'INR'})</Label>
               <Input type="number" min="0" step="0.01" value={form.budget} onChange={e => setForm({ ...form, budget: e.target.value })} />
             </div>
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setEditOpen(false)}>Cancel</Button>
-              <Button type="submit">Save Changes</Button>
+              <Button disabled={handleEditBusy} type="submit">Save Changes</Button>
             </DialogFooter>
           </form>
         </DialogContent>
@@ -292,7 +320,7 @@ const Departments = () => {
           </DialogHeader>
           <DialogFooter>
             <Button variant="outline" onClick={() => setDeleteOpen(false)}>Cancel</Button>
-            <Button variant="destructive" onClick={handleDelete}>Delete</Button>
+            <Button disabled={handleDeleteBusy} variant="destructive" onClick={handleDelete}>Delete</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

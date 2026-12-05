@@ -6,6 +6,8 @@ import { Label } from './ui/label';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from './ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './ui/select';
 import { toast } from 'sonner';
+import { useSubmitGuard } from '../lib/useSubmitGuard';
+import { useTenant } from '../contexts/TenantContext';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -37,7 +39,7 @@ const formFromAsset = (asset) => ({
 export function EditAssetDialog({ open, onOpenChange, asset, onSaved }) {
   const [form, setForm] = useState({});
   const [departments, setDepartments] = useState([]);
-  const [saving, setSaving] = useState(false);
+  const { currency } = useTenant();
 
   useEffect(() => {
     if (!open || !asset) return;
@@ -47,12 +49,22 @@ export function EditAssetDialog({ open, onOpenChange, asset, onSaved }) {
 
   const set = (patch) => setForm((f) => ({ ...f, ...patch }));
 
-  const save = async () => {
-    setSaving(true);
+  // Cleared date / department fields are sent as null so they are really removed;
+  // cleared text fields are sent as empty strings.
+  const NULLABLE = ['department_id', 'purchase_date', 'warranty_start_date', 'warranty_end_date', 'expiry_date', 'lease_start_date', 'lease_end_date'];
+  const CLEARABLE_TEXT = ['location', 'warranty_provider', 'lessor_name'];
+
+  const [save, saving] = useSubmitGuard(async () => {
     try {
       const payload = {};
       Object.entries(form).forEach(([k, v]) => {
-        if (v !== '' && v !== null && v !== undefined) payload[k] = v;
+        if (v === undefined) return;
+        if (v === '' || v === null) {
+          if (NULLABLE.includes(k)) payload[k] = null;
+          else if (CLEARABLE_TEXT.includes(k)) payload[k] = '';
+          return;
+        }
+        payload[k] = v;
       });
       await axios.patch(`${API}/assets/${asset.id}`, payload);
       toast.success('Asset updated successfully');
@@ -60,10 +72,8 @@ export function EditAssetDialog({ open, onOpenChange, asset, onSaved }) {
       onSaved?.();
     } catch (e) {
       toast.error(e.response?.data?.detail || 'Failed to update asset');
-    } finally {
-      setSaving(false);
     }
-  };
+  });
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -73,7 +83,7 @@ export function EditAssetDialog({ open, onOpenChange, asset, onSaved }) {
           <DialogDescription>Update any field for this asset</DialogDescription>
         </DialogHeader>
         <div className="space-y-4 py-2">
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <Label>Asset Tag</Label>
               <Input value={form.asset_tag || ''} onChange={(e) => set({ asset_tag: e.target.value })} />
@@ -83,7 +93,7 @@ export function EditAssetDialog({ open, onOpenChange, asset, onSaved }) {
               <Input value={form.serial_number || ''} onChange={(e) => set({ serial_number: e.target.value })} />
             </div>
           </div>
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <Label>Status</Label>
               <Select value={form.status || 'available'} onValueChange={(v) => set({ status: v })}>
@@ -111,7 +121,7 @@ export function EditAssetDialog({ open, onOpenChange, asset, onSaved }) {
               </SelectContent>
             </Select>
           </div>
-          <div className="grid grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
               <Label>Purchase Date</Label>
               <Input type="date" value={form.purchase_date || ''} onChange={(e) => set({ purchase_date: e.target.value })} />
@@ -125,17 +135,17 @@ export function EditAssetDialog({ open, onOpenChange, asset, onSaved }) {
               <Input type="date" value={form.warranty_end_date || ''} onChange={(e) => set({ warranty_end_date: e.target.value })} />
             </div>
           </div>
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <Label>Warranty Provider</Label>
               <Input value={form.warranty_provider || ''} onChange={(e) => set({ warranty_provider: e.target.value })} />
             </div>
             <div>
-              <Label>Purchase Price (₹)</Label>
+              <Label>Purchase Price ({currency})</Label>
               <Input type="number" min="0" value={form.purchase_price || 0} onChange={(e) => set({ purchase_price: parseFloat(e.target.value) || 0 })} />
             </div>
           </div>
-          <div className="grid grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
               <Label>Depreciation Method</Label>
               <Select value={form.depreciation_method || 'straight_line'} onValueChange={(v) => set({ depreciation_method: v })}>
@@ -152,7 +162,7 @@ export function EditAssetDialog({ open, onOpenChange, asset, onSaved }) {
               <Input type="number" min="0" max="100" value={form.depreciation_rate ?? 20} onChange={(e) => set({ depreciation_rate: parseFloat(e.target.value) || 0 })} />
             </div>
             <div>
-              <Label>Salvage Value (₹)</Label>
+              <Label>Salvage Value ({currency})</Label>
               <Input type="number" min="0" value={form.salvage_value || 0} onChange={(e) => set({ salvage_value: parseFloat(e.target.value) || 0 })} />
             </div>
           </div>
@@ -187,7 +197,7 @@ export function EditAssetDialog({ open, onOpenChange, asset, onSaved }) {
                   <Input type="date" value={form.lease_end_date || ''} onChange={(e) => set({ lease_end_date: e.target.value })} />
                 </div>
                 <div>
-                  <Label>Monthly Payment (₹)</Label>
+                  <Label>Monthly Payment ({currency})</Label>
                   <Input type="number" min="0" value={form.monthly_lease_payment || 0} onChange={(e) => set({ monthly_lease_payment: parseFloat(e.target.value) || 0 })} />
                 </div>
               </div>

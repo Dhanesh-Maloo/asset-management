@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useSubmitGuard } from '../lib/useSubmitGuard';
 import axios from 'axios';
 import DashboardLayout from '../components/DashboardLayout';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '../components/ui/card';
@@ -84,7 +85,7 @@ const TierManagement = () => {
     setDialogOpen(true);
   };
 
-  const handleSave = async () => {
+  const [handleSave, handleSaveBusy] = useSubmitGuard(async () => {
     if (!formData.name || !formData.slug) {
       toast.error('Name and slug are required');
       return;
@@ -110,9 +111,9 @@ const TierManagement = () => {
     } catch (e) {
       toast.error(e.response?.data?.detail || 'Failed to save tier');
     }
-  };
+  });
 
-  const handleDelete = async (tier) => {
+  const [handleDelete, handleDeleteBusy] = useSubmitGuard(async (tier) => {
     if (!window.confirm(`Delete "${tier.name}" tier?`)) return;
     try {
       await axios.delete(`${API}/subscription-tiers/${tier.id}`);
@@ -121,7 +122,7 @@ const TierManagement = () => {
     } catch (e) {
       toast.error(e.response?.data?.detail || 'Failed to delete tier');
     }
-  };
+  });
 
   const toggleFeature = (featureId) => {
     setFormData((prev) => ({
@@ -151,7 +152,7 @@ const TierManagement = () => {
   return (
     <DashboardLayout>
       <div className="p-6 md:p-8 max-w-7xl mx-auto animate-fade-in" data-testid="tier-management-page">
-        <div className="mb-8 flex items-center justify-between">
+        <div className="mb-8 flex flex-wrap items-center justify-between gap-4">
           <div>
             <h1 className="text-2xl md:text-3xl font-bold font-heading tracking-tight mb-1">
               Tier Management
@@ -221,10 +222,10 @@ const TierManagement = () => {
                         </TableCell>
                         <TableCell>
                           <div className="flex gap-1">
-                            <Button size="sm" variant="ghost" onClick={() => openEdit(tier)} data-testid={`edit-tier-${tier.slug}`}>
+                            <Button size="sm" variant="ghost" onClick={() => openEdit(tier)} aria-label={`Edit ${tier.name}`} data-testid={`edit-tier-${tier.slug}`}>
                               <Pencil className="h-4 w-4" />
                             </Button>
-                            <Button size="sm" variant="ghost" className="text-red-500 hover:text-red-700" onClick={() => handleDelete(tier)} data-testid={`delete-tier-${tier.slug}`}>
+                            <Button disabled={handleDeleteBusy} size="sm" variant="ghost" className="text-red-500 hover:text-red-700" onClick={() => handleDelete(tier)} aria-label={`Delete ${tier.name}`} data-testid={`delete-tier-${tier.slug}`}>
                               <Trash2 className="h-4 w-4" />
                             </Button>
                           </div>
@@ -251,7 +252,7 @@ const TierManagement = () => {
 
           <div className="space-y-5">
             {/* Basic Info */}
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <Label htmlFor="tier-name">Name *</Label>
                 <Input id="tier-name" value={formData.name} onChange={(e) => setFormData({ ...formData, name: e.target.value })} placeholder="Pro" data-testid="tier-name-input" />
@@ -265,7 +266,7 @@ const TierManagement = () => {
               <Label htmlFor="tier-desc">Description</Label>
               <Textarea id="tier-desc" value={formData.description} onChange={(e) => setFormData({ ...formData, description: e.target.value })} rows={2} data-testid="tier-desc-input" />
             </div>
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <Label htmlFor="tier-order">Sort Order</Label>
                 <Input id="tier-order" type="number" value={formData.sort_order} onChange={(e) => setFormData({ ...formData, sort_order: parseInt(e.target.value) || 0 })} data-testid="tier-order-input" />
@@ -284,7 +285,7 @@ const TierManagement = () => {
                 <Shield className="h-4 w-4" /> Resource Limits
               </h3>
               <p className="text-xs text-muted-foreground mb-3">Use -1 for unlimited</p>
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <Label className="flex items-center gap-1.5"><Users className="h-3.5 w-3.5" /> Max Users</Label>
                   <Input type="number" value={formData.limits.max_users} onChange={(e) => updateLimit('max_users', e.target.value)} data-testid="limit-max-users" />
@@ -309,7 +310,7 @@ const TierManagement = () => {
             {/* Features */}
             <div>
               <h3 className="font-semibold mb-3">Allowed Features</h3>
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {ALL_FEATURES.map((f) => (
                   <div key={f.id} className="flex items-center gap-2">
                     <Switch checked={formData.allowed_features.includes(f.id)} onCheckedChange={() => toggleFeature(f.id)} data-testid={`feature-toggle-${f.id}`} />
@@ -340,7 +341,7 @@ const TierManagement = () => {
 
           <DialogFooter className="mt-4">
             <Button variant="outline" onClick={() => setDialogOpen(false)}>Cancel</Button>
-            <Button onClick={handleSave} data-testid="save-tier-btn">{editingTier ? 'Save Changes' : 'Create Tier'}</Button>
+            <Button disabled={handleSaveBusy} onClick={handleSave} data-testid="save-tier-btn">{editingTier ? 'Save Changes' : 'Create Tier'}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
