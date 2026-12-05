@@ -9,6 +9,8 @@ import DashboardLayout from '../components/DashboardLayout';
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
+import { Textarea } from '../components/ui/textarea';
+import { ASSET_GRADES, GRADE_STYLES } from '../lib/assetGrades';
 import { Badge } from '../components/ui/badge';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger, DialogFooter } from '../components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../components/ui/select';
@@ -35,6 +37,7 @@ const esc = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').
 // Same params as the Products page, so both pages share one cached product list
 const PRODUCTS_PARAMS = { limit: 500 };
 
+
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
 
@@ -60,7 +63,7 @@ const Assets = () => {
   const [assetForm, setAssetForm] = useState({
     asset_tag: '', product_id: '', serial_number: '', tenant_id: '', location: '',
     purchase_price: 0, purchase_date: '', depreciation_method: 'straight_line', depreciation_rate: 20,
-    expiry_date: '', is_demo: false,
+    expiry_date: '', is_demo: false, grade: '', description: '', remarks: '',
     is_leased: false, lessor_name: '', lease_start_date: '', lease_end_date: '', monthly_lease_payment: 0
   });
   const [serialExists, setSerialExists] = useState(null); // null | {exists, asset_tag}
@@ -381,7 +384,7 @@ const Assets = () => {
       });
       toast.success('Asset added successfully');
       setAddAssetDialogOpen(false);
-      setAssetForm({ asset_tag: '', product_id: '', serial_number: '', tenant_id: '', location: '', purchase_price: 0, purchase_date: '', depreciation_method: 'straight_line', depreciation_rate: 20, expiry_date: '', is_demo: false, is_leased: false, lessor_name: '', lease_start_date: '', lease_end_date: '', monthly_lease_payment: 0 });
+      setAssetForm({ asset_tag: '', product_id: '', serial_number: '', tenant_id: '', location: '', purchase_price: 0, purchase_date: '', depreciation_method: 'straight_line', depreciation_rate: 20, expiry_date: '', is_demo: false, grade: '', description: '', remarks: '', is_leased: false, lessor_name: '', lease_start_date: '', lease_end_date: '', monthly_lease_payment: 0 });
       setSerialExists(null);
       fetchData();
     } catch (error) {
@@ -711,8 +714,10 @@ const Assets = () => {
                       <TableHead>Product</TableHead>
                       {showMoreColumns && <TableHead>Serial Number</TableHead>}
                       <TableHead>Status</TableHead>
+                      <TableHead>Grade</TableHead>
                       {showMoreColumns && user?.role === 'super_admin' && <TableHead>Tenant</TableHead>}
                       {canManage && <TableHead>Assigned To</TableHead>}
+                      {canManage && <TableHead>Previous Owner</TableHead>}
                       {showMoreColumns && <TableHead>Location</TableHead>}
                       {showMoreColumns && <TableHead>Expiry Date</TableHead>}
                       {canManage && <TableHead>Actions</TableHead>}
@@ -748,6 +753,15 @@ const Assets = () => {
                           <TableCell className="font-mono text-[13px] text-muted-foreground">{asset.serial_number}</TableCell>
                         )}
                         <TableCell>{getStatusBadge(asset.status)}</TableCell>
+                        <TableCell>
+                          {asset.grade ? (
+                            <span className={`inline-flex items-center px-2 py-0.5 rounded-md border text-xs font-semibold ${GRADE_STYLES[asset.grade] || 'bg-secondary text-secondary-foreground border-transparent'}`}>
+                              {asset.grade}
+                            </span>
+                          ) : (
+                            <span className="text-muted-foreground">—</span>
+                          )}
+                        </TableCell>
                         {showMoreColumns && user?.role === 'super_admin' && (
                           <TableCell className="text-sm">
                             <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-secondary text-secondary-foreground text-xs font-medium">
@@ -761,6 +775,15 @@ const Assets = () => {
                               <span>{users.find(u => u.id === asset.assigned_to)?.name || 'Unknown'}</span>
                             ) : (
                               <span className="text-muted-foreground">Unassigned</span>
+                            )}
+                          </TableCell>
+                        )}
+                        {canManage && (
+                          <TableCell className="text-sm">
+                            {asset.previous_owner ? (
+                              <span className="text-muted-foreground">{users.find(u => u.id === asset.previous_owner)?.name || 'Unknown'}</span>
+                            ) : (
+                              <span className="text-muted-foreground">—</span>
                             )}
                           </TableCell>
                         )}
@@ -941,6 +964,36 @@ const Assets = () => {
                 <Label htmlFor="asset-expiry-date">Expiry Date</Label>
                 <Input id="asset-expiry-date" type="date" value={assetForm.expiry_date} onChange={(e) => setAssetForm({ ...assetForm, expiry_date: e.target.value })} />
               </div>
+            </div>
+            <div>
+              <Label htmlFor="asset-grade">Grade</Label>
+              <Select value={assetForm.grade || 'none'} onValueChange={(v) => setAssetForm({ ...assetForm, grade: v === 'none' ? '' : v })}>
+                <SelectTrigger id="asset-grade" className="w-48" data-testid="asset-grade-input"><SelectValue placeholder="Not graded" /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">Not graded</SelectItem>
+                  {ASSET_GRADES.map(g => <SelectItem key={g.value} value={g.value}>{g.label}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </div>
+            <div>
+              <Label htmlFor="asset-description">Description</Label>
+              <Textarea
+                id="asset-description" rows={2} maxLength={2000}
+                value={assetForm.description}
+                onChange={(e) => setAssetForm({ ...assetForm, description: e.target.value })}
+                placeholder="What this particular unit is — configuration, included accessories"
+                data-testid="asset-description-input"
+              />
+            </div>
+            <div>
+              <Label htmlFor="asset-remarks">Remarks</Label>
+              <Textarea
+                id="asset-remarks" rows={2} maxLength={2000}
+                value={assetForm.remarks}
+                onChange={(e) => setAssetForm({ ...assetForm, remarks: e.target.value })}
+                placeholder="Condition notes, damage, anything worth flagging"
+                data-testid="asset-remarks-input"
+              />
             </div>
             <Collapsible open={addAssetAdvancedOpen} onOpenChange={setAddAssetAdvancedOpen}>
               <CollapsibleTrigger asChild>

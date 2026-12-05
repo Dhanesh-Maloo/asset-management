@@ -5,6 +5,8 @@ import { Input } from './ui/input';
 import { Label } from './ui/label';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from './ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './ui/select';
+import { Textarea } from './ui/textarea';
+import { ASSET_GRADES } from '../lib/assetGrades';
 import { toast } from 'sonner';
 import { useSubmitGuard } from '../lib/useSubmitGuard';
 import { useTenant } from '../contexts/TenantContext';
@@ -24,6 +26,9 @@ const formFromAsset = (asset) => ({
   warranty_end_date: dateOnly(asset.warranty_end_date),
   warranty_provider: asset.warranty_provider || '',
   purchase_price: asset.purchase_price || 0,
+  grade: asset.grade || '',
+  description: asset.description || '',
+  remarks: asset.remarks || '',
   depreciation_method: asset.depreciation_method || 'straight_line',
   depreciation_rate: asset.depreciation_rate ?? 20,
   salvage_value: asset.salvage_value || 0,
@@ -52,7 +57,7 @@ export function EditAssetDialog({ open, onOpenChange, asset, onSaved }) {
   // Cleared date / department fields are sent as null so they are really removed;
   // cleared text fields are sent as empty strings.
   const NULLABLE = ['department_id', 'purchase_date', 'warranty_start_date', 'warranty_end_date', 'expiry_date', 'lease_start_date', 'lease_end_date'];
-  const CLEARABLE_TEXT = ['location', 'warranty_provider', 'lessor_name'];
+  const CLEARABLE_TEXT = ['location', 'warranty_provider', 'lessor_name', 'grade', 'description', 'remarks'];
 
   const [save, saving] = useSubmitGuard(async () => {
     try {
@@ -203,6 +208,26 @@ export function EditAssetDialog({ open, onOpenChange, asset, onSaved }) {
               </div>
             </div>
           )}
+          <div>
+            <Label>Grade</Label>
+            <Select value={form.grade || 'none'} onValueChange={(v) => set({ grade: v === 'none' ? '' : v })}>
+              <SelectTrigger className="w-48"><SelectValue placeholder="Not graded" /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="none">Not graded</SelectItem>
+                {ASSET_GRADES.map((g) => <SelectItem key={g.value} value={g.value}>{g.label}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </div>
+          <div>
+            <Label>Description</Label>
+            <Textarea rows={3} maxLength={2000} value={form.description || ''} onChange={(e) => set({ description: e.target.value })}
+              placeholder="What this particular unit is — configuration, included accessories" />
+          </div>
+          <div>
+            <Label>Remarks</Label>
+            <Textarea rows={3} maxLength={2000} value={form.remarks || ''} onChange={(e) => set({ remarks: e.target.value })}
+              placeholder="Condition notes, damage, anything worth flagging" />
+          </div>
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>

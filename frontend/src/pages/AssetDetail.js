@@ -3,6 +3,7 @@ import axios from 'axios';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { useTenant } from '../contexts/TenantContext';
+import { GRADE_STYLES, gradeLabel } from '../lib/assetGrades';
 import { formatMoney } from '../lib/formatMoney';
 import { useSubmitGuard } from '../lib/useSubmitGuard';
 import DashboardLayout from '../components/DashboardLayout';
@@ -683,6 +684,36 @@ const AssetDetail = () => {
                     <p className="text-sm text-muted-foreground">Location</p>
                     <p>{asset.location || 'Not specified'}</p>
                   </div>
+                  <Separator />
+                  <div>
+                    <p className="text-sm text-muted-foreground">Grade</p>
+                    {asset.grade ? (
+                      <span className={`inline-flex items-center mt-1 px-2 py-0.5 rounded-md border text-xs font-semibold ${GRADE_STYLES[asset.grade] || 'bg-secondary text-secondary-foreground border-transparent'}`}>
+                        {gradeLabel(asset.grade)}
+                      </span>
+                    ) : (
+                      <p className="text-muted-foreground">Not graded</p>
+                    )}
+                  </div>
+                  <Separator />
+                  <div>
+                    <p className="text-sm text-muted-foreground">Description</p>
+                    <p className="whitespace-pre-wrap">{asset.description || <span className="text-muted-foreground">No description</span>}</p>
+                  </div>
+                  <Separator />
+                  <div>
+                    <p className="text-sm text-muted-foreground">Remarks</p>
+                    <p className="whitespace-pre-wrap">{asset.remarks || <span className="text-muted-foreground">No remarks</span>}</p>
+                  </div>
+                  {asset.previous_owner && (
+                    <>
+                      <Separator />
+                      <div>
+                        <p className="text-sm text-muted-foreground">Previous Owner</p>
+                        <p className="font-medium">{users.find((u) => u.id === asset.previous_owner)?.name || 'Unknown'}</p>
+                      </div>
+                    </>
+                  )}
                   {asset.is_leased && (
                     <>
                       <Separator />

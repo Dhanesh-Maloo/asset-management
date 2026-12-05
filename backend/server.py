@@ -431,6 +431,13 @@ class Asset(BaseModel):
     expiry_date: Optional[str] = None
     is_demo: bool = False
 
+    # Condition and free-text notes
+    grade: str = ""
+    description: str = ""
+    remarks: str = ""
+    # Last holder before the current one. Maintained by assign/retrieve, never entered by hand.
+    previous_owner: Optional[str] = None
+
     # Lease tracking
     is_leased: bool = False
     lessor_name: str = ""
@@ -461,6 +468,9 @@ class AssetCreate(BaseModel):
     warranty_end_date: Optional[str] = None
     warranty_provider: str = ""
     purchase_price: float = 0.0
+    grade: str = Field("", max_length=20)
+    description: str = Field("", max_length=2000)
+    remarks: str = Field("", max_length=2000)
     depreciation_method: DepreciationMethod = DepreciationMethod.STRAIGHT_LINE
     depreciation_rate: float = 20.0
     salvage_value: float = 0.0
@@ -485,6 +495,9 @@ class AssetUpdate(BaseModel):
     warranty_end_date: Optional[str] = None
     warranty_provider: Optional[str] = None
     purchase_price: Optional[float] = None
+    grade: Optional[str] = Field(None, max_length=20)
+    description: Optional[str] = Field(None, max_length=2000)
+    remarks: Optional[str] = Field(None, max_length=2000)
     depreciation_method: Optional[DepreciationMethod] = None
     depreciation_rate: Optional[float] = None
     salvage_value: Optional[float] = None
@@ -1264,6 +1277,35 @@ async def _backfill_ticket_sla():
                                    {"_id": 0, "id": 1, "created_at": 1, "priority": 1}):
         try:
             await db.tickets.update_one({"id": t["id"]}, {"$set": {"sla_due_at": _sla_due(t["created_at"], str(t.get("priority", "medium")))}})
+        except Exception:
+            pass
+
+async def _previous_owner_from_history(asset_id: str) -> Optional[str]:
+    """Who held this asset before its current holder, read from the assignment history.
+
+    Uses the same fold as the Assignment History tab (_holder_periods), so the column in the
+    list and the timeline on the asset page can never disagree. A period still open belongs to
+    the current holder; the most recently ended one is the previous owner. An asset that has
+    only ever had one holder, or none, has no previous owner."""
+    entries = await db.asset_history.find(
+        {"asset_id": asset_id, "$or": [{"to_user_id": {"$ne": None}}, {"from_user_id": {"$ne": None}}]},
+        {"_id": 0},
+    ).sort("date", 1).to_list(500)
+    ended = [p for p in _holder_periods(entries) if p.get("to")]
+    if not ended:
+        return None
+    ended.sort(key=lambda p: p["to"] or "")
+    return ended[-1]["user_id"]
+
+async def _backfill_previous_owner():
+    """Give assets that pre-date the previous_owner field their value, from existing history.
+
+    Adds a field only, and skips assets that already have one, so it is safe on every boot."""
+    async for a in db.assets.find({"previous_owner": {"$exists": False}}, {"_id": 0, "id": 1}):
+        try:
+            await db.assets.update_one(
+                {"id": a["id"]},
+                {"$set": {"previous_owner": await _previous_owner_from_history(a["id"])}})
         except Exception:
             pass
 
@@ -3063,6 +3105,10 @@ async def assign_asset(asset_id: str, assignment: AssetAssign, current_user: Use
         "assigned_date": datetime.now(timezone.utc).isoformat(),
         "status": AssetStatus.ASSIGNED
     }
+    # Reassigning records who it came from; assigning a free asset leaves the old value alone,
+    # so the last real holder survives a trip through the store.
+    if previous_holder and previous_holder != assignment.assigned_to:
+        update_data["previous_owner"] = previous_holder
 
     await db.assets.update_one({"id": asset_id}, {"$set": update_data})
 
@@ -3092,9 +3138,13 @@ async def update_asset(asset_id: str, asset_update: AssetUpdate, current_user: U
     if update_data.get("department_id"):
         await _assert_department_in_tenant(update_data["department_id"], asset.get("tenant_id"))
     ops: dict = {"$set": update_data}
-    # Back in the store (or disposed): the old holder must not stay attached to the asset
+    # Back in the store (or disposed): the old holder must not stay attached to the asset,
+    # but it is remembered as the previous owner so the trail is not lost.
     if asset_update.status in (AssetStatus.AVAILABLE, AssetStatus.DISPOSED):
         ops["$unset"] = {"assigned_to": "", "checked_out_to": ""}
+        departing_holder = await _holder_of(asset)
+        if departing_holder:
+            update_data["previous_owner"] = departing_holder
     await db.assets.update_one({"id": asset_id}, ops)
 
     action = "updated"
@@ -3106,10 +3156,12 @@ async def update_asset(asset_id: str, asset_update: AssetUpdate, current_user: U
         action = "retrieved"
         from_user_id = await _holder_of(asset)
 
+    # previous_owner is a bookkeeping id, not an edit: the timeline shows the move itself
     await _record_history(
         asset_id, action, current_user.id,
         "; ".join(
-            f"{k.replace('_', ' ').title()} set to {getattr(v, 'value', v)}" for k, v in update_data.items()
+            f"{k.replace('_', ' ').title()} set to {getattr(v, 'value', v)}"
+            for k, v in update_data.items() if k != "previous_owner"
         ) or "No changes",
         from_user_id=from_user_id,
     )
@@ -5397,7 +5449,8 @@ async def export_assets_csv(current_user: User = Depends(get_current_user)):
     import io, csv as csv_module
     output = io.StringIO()
     fieldnames = ["id", "name", "asset_tag", "serial_number", "category", "status",
-                  "assigned_to", "purchase_price", "purchase_date", "warranty_end_date", "location"]
+                  "assigned_to", "previous_owner", "grade", "purchase_price", "purchase_date",
+                  "warranty_end_date", "location", "description", "remarks"]
     writer = csv_module.DictWriter(output, fieldnames=fieldnames, extrasaction="ignore")
     writer.writeheader()
     for asset in assets:
@@ -7387,6 +7440,9 @@ async def import_assets(
             warranty_provider=str(row.get("warranty_provider") or row.get("Warranty Provider") or "").strip(),
             purchase_price=_float(row.get("purchase_price") or row.get("Purchase Price") or 0),
             department_id=str(row.get("department_id") or "").strip() or None,
+            grade=str(row.get("grade") or row.get("Grade") or "").strip()[:20],
+            description=str(row.get("description") or row.get("Description") or "").strip()[:2000],
+            remarks=str(row.get("remarks") or row.get("Remarks") or "").strip()[:2000],
         )
         holder_email = str(row.get("assigned_to_email") or row.get("Assigned To Email") or "").strip().lower()
         holder_id = user_by_email.get(holder_email) if holder_email else None
@@ -7415,9 +7471,11 @@ async def download_import_template(current_user: User = Depends(get_current_user
     output = io.StringIO()
     writer = csv_module.writer(output)
     writer.writerow(["asset_tag", "serial_number", "product_name", "location", "purchase_date",
-                     "warranty_end_date", "warranty_provider", "purchase_price"])
+                     "warranty_end_date", "warranty_provider", "purchase_price",
+                     "grade", "description", "remarks"])
     writer.writerow(["AST-001", "SN-123456", "Dell Laptop", "Head Office", "2024-01-15",
-                     "2027-01-15", "Dell Inc", "75000"])
+                     "2027-01-15", "Dell Inc", "75000",
+                     "A", "14-inch i7 with charger", "Screen has a light scratch"])
     output.seek(0)
     return StreamingResponse(
         iter([output.getvalue()]),
@@ -7699,6 +7757,7 @@ async def startup_db_client():
     await db.expiry_alerts_sent.create_index("key", unique=True, background=True)
     await db.canned_replies.create_index("tenant_id", background=True)
     await _backfill_ticket_sla()
+    asyncio.create_task(_backfill_previous_owner())
     asyncio.create_task(_ensure_extra_indexes())
     asyncio.create_task(run_nightly_product_backup())
     # Patch prices onto existing tiers that pre-date the price_monthly field
